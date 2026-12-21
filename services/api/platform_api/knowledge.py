@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import math
+import os
 import re
 import time
 from collections import Counter
@@ -16,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .context import assistant_scope, database, identity, require_writer, widget_active
 from .database import (
+    AnswerFeedback,
     AssistantSettings,
     AssistantVersion,
     ChatAction,
@@ -54,14 +56,23 @@ def retrieve(db, assistant_id, query, *, preview=False):
         .order_by(Chunk.document_id, Chunk.ordinal, Chunk.id)
         .limit(5000)
     ).all()
-    # Only count terms that can affect this query, not every word in the corpus.
-    counts = [Counter(word for word in tokens(chunk.text) if word in terms) for chunk, _ in rows]
+    # BM25 over the bounded visible corpus, using document-length normalization.
+    lengths, counts = [], []
+    for chunk, _ in rows:
+        words = tokens(chunk.text)
+        lengths.append(len(words))
+        counts.append(Counter(word for word in words if word in terms))
+    average = max(1.0, sum(lengths) / max(1, len(lengths)))
     frequencies = Counter(term for count in counts for term in count)
     scored = []
-    for (chunk, doc), count in zip(rows, counts, strict=True):
+    for (chunk, doc), count, length in zip(rows, counts, lengths, strict=True):
+        normalization = 1.2 * (0.25 + 0.75 * length / average)
         score = sum(
-            math.log(1 + len(rows) / (1 + frequencies[term])) * count[term] / (count[term] + 1.2)
-            for term in terms
+            math.log(1 + (len(rows) - frequencies[term] + 0.5) / (frequencies[term] + 0.5))
+            * count[term]
+            * 2.2
+            / (count[term] + normalization)
+            for term in sorted(terms)
             if term in count
         )
         if score > 0:
@@ -125,13 +136,18 @@ async def upload(file: UploadFile, scope=Depends(assistant_scope), db=Depends(da
         raise HTTPException(413, "UPLOAD_LIMIT_2MB")
     title = (file.filename or "document")[:160]
     extension = title.rsplit(".", 1)[-1].lower()
-    if extension not in {"txt", "md", "pdf", "csv", "docx"}:
-        raise HTTPException(415, "SUPPORTED_TYPES_TXT_MD_PDF_CSV_DOCX")
+    if extension not in {"txt", "md", "pdf", "csv", "docx", "xlsx", "png", "jpg", "jpeg"}:
+        raise HTTPException(415, "SUPPORTED_DOCUMENT_TYPES")
     if extension == "pdf" and not data.startswith(b"%PDF-"):
         raise HTTPException(415, "INVALID_PDF_SIGNATURE")
-    if extension == "docx" and not data.startswith(b"PK\x03\x04"):
-        raise HTTPException(415, "INVALID_DOCX_SIGNATURE")
-    if extension not in {"pdf", "docx"}:
+    if extension in {"docx", "xlsx"} and not data.startswith(b"PK\x03\x04"):
+        raise HTTPException(415, "INVALID_ARCHIVE_SIGNATURE")
+    if extension in {"png", "jpg", "jpeg"}:
+        if os.getenv("OCR_ENABLED") != "1":
+            raise HTTPException(409, "OCR_NOT_ENABLED")
+        if not data.startswith(b"\x89PNG\r\n\x1a\n" if extension == "png" else b"\xff\xd8\xff"):
+            raise HTTPException(415, "INVALID_IMAGE_SIGNATURE")
+    if extension not in {"pdf", "docx", "xlsx", "png", "jpg", "jpeg"}:
         try:
             decoded = data.decode("utf-8")
             if "\x00" in decoded:
@@ -241,6 +257,118 @@ async def search(
 
         passages = await semantic_retrieve(db, scope[0].id, q, method, passages)
     return {"method": method, "items": passages}
+
+
+class EvaluationCase(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    question: str = Field(min_length=1, max_length=500)
+    expected: str = Field(min_length=1, max_length=200)
+
+
+class EvaluationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cases: list[EvaluationCase] = Field(min_length=1, max_length=20)
+
+
+@router.post("/assistants/{assistant_id}/evaluate")
+def evaluate_knowledge(body: EvaluationInput, scope=Depends(assistant_scope), db=Depends(database)):
+    require_writer(scope)
+    from .integrations import consume
+
+    consume(db, scope[0].id, "evaluation", 3, int(time.time()) // 60)
+    db.commit()
+    results = []
+    for case in body.cases:
+        evidence = retrieve(db, scope[0].id, case.question, preview=True)
+        present = any(
+            case.expected.casefold() in passage["text"].casefold() for passage in evidence
+        )
+        results.append(
+            {
+                "question": case.question,
+                "expected": case.expected,
+                "passed": present,
+                "sources": [passage["title"] for passage in evidence],
+            }
+        )
+    return {
+        "passed": sum(item["passed"] for item in results),
+        "total": len(results),
+        "results": results,
+        "method": "literal expected phrase in draft retrieved passages",
+    }
+
+
+class FeedbackInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message_id: str = Field(min_length=1, max_length=128)
+    helpful: bool
+
+
+@router.post("/assistants/{assistant_id}/feedback")
+def rate_answer(
+    body: FeedbackInput,
+    scope=Depends(assistant_scope),
+    session=Depends(identity),
+    db=Depends(database),
+):
+    from .database import WidgetSession
+
+    widget = db.get(WidgetSession, session.digest)
+    if widget and widget.preview:
+        raise HTTPException(403, "PREVIEW_FEEDBACK_DISABLED")
+    message = db.scalar(
+        select(Message)
+        .join(Conversation)
+        .where(
+            Message.id == body.message_id,
+            Message.role == "assistant",
+            Conversation.assistant_id == scope[0].id,
+            Conversation.user_id == session.user_id,
+        )
+    )
+    if not message:
+        raise HTTPException(404, "ANSWER_NOT_FOUND")
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+    insert = sqlite_insert if db.bind.dialect.name == "sqlite" else pg_insert
+    db.execute(
+        insert(AnswerFeedback)
+        .values(message_id=message.id, helpful=body.helpful)
+        .on_conflict_do_update(
+            index_elements=[AnswerFeedback.message_id], set_={"helpful": body.helpful}
+        )
+    )
+    db.commit()
+    return {"helpful": body.helpful}
+
+
+@router.get("/assistants/{assistant_id}/knowledge-health")
+def knowledge_health(scope=Depends(assistant_scope), db=Depends(database)):
+    require_writer(scope)
+    assistant_id = scope[0].id
+    statuses = dict(
+        db.execute(
+            select(Document.status, func.count())
+            .where(Document.assistant_id == assistant_id)
+            .group_by(Document.status)
+        ).all()
+    )
+    ratings = dict(
+        db.execute(
+            select(AnswerFeedback.helpful, func.count())
+            .join(Message, Message.id == AnswerFeedback.message_id)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(Conversation.assistant_id == assistant_id)
+            .group_by(AnswerFeedback.helpful)
+        ).all()
+    )
+    return {
+        "sources": statuses,
+        "helpful": ratings.get(True, 0),
+        "not_helpful": ratings.get(False, 0),
+    }
 
 
 @router.get("/assistants/{assistant_id}/sources/{chunk_id}")
@@ -437,8 +565,6 @@ async def chat(
     preview_mode = bool(widget_session and widget_session.preview)
     evidence = retrieve(db, scope[0].id, retrieval_query, preview=preview_mode)
     if body.retrieval != "lexical":
-        import os
-
         from .semantic import semantic_retrieve
 
         if body.retrieval != "auto" or os.getenv("OLLAMA_EMBED_MODEL"):
@@ -569,16 +695,18 @@ async def chat(
     if len(active) != len(evidence):
         answer, active = "The sources changed. Please ask again.", []
     db.add(Message(conversation_id=conversation_id, role="user", text=body.text))
-    db.add(
-        Message(
-            conversation_id=conversation_id,
-            role="assistant",
-            text=answer,
-            citation_ids=json.dumps([e["chunk_id"] for e in active]),
-        )
+    answer_record = Message(
+        conversation_id=conversation_id,
+        role="assistant",
+        text=answer,
+        citation_ids=json.dumps([e["chunk_id"] for e in active]),
     )
+    db.add(answer_record)
+    db.flush()
+    answer_id = answer_record.id
     db.commit()
     payload = {
+        "message_id": answer_id,
         "conversation_id": conversation_id,
         "text": answer,
         "citations": active,

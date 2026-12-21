@@ -32,6 +32,15 @@ test("no-code builder creates, trains, previews, publishes and shares a chatbot"
       .locator(".source-list article")
       .filter({ hasText: "Builder hours.txt" }),
   ).toContainText("ready", { timeout: 20000 });
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByLabel("Test question 1").fill("When does the office open?");
+  await page.getByLabel("Expected phrase 1").fill("08:30");
+  await page.getByRole("button", { name: "Run knowledge tests" }).click();
+  await expect(page.getByText("1 / 1 retrieval checks passed")).toBeVisible();
+  await page.getByRole("button", { name: "Builder", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Teach your assistant" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Start private test" }).click();
   const frame = page.frameLocator('iframe[title="Private chatbot test"]');
@@ -60,4 +69,8 @@ test("no-code builder creates, trains, previews, publishes and shares a chatbot"
   await page.getByLabel("Your question").fill("When does the office open?");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByRole("log")).toContainText("08:30");
+  await page.getByRole("button", { name: "Helpful", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Helpful", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
 });

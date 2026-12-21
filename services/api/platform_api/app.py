@@ -51,6 +51,7 @@ class Login(Input):
 class NewAssistant(Input):
     name: str = Field(min_length=1, max_length=100)
     welcome_message: str = Field(default="How can I help?", max_length=1000)
+    source_assistant_id: str | None = Field(default=None, max_length=128)
 
 
 class Prompt(Input):
@@ -241,8 +242,39 @@ def create_app(database_url=None, provider=None):
                 >= 10
             ):
                 raise HTTPException(409, "ASSISTANT_LIMIT_REACHED")
-        assistant = Assistant(project_id=scope[0].id, **body.model_dump())
+        configuration = None
+        if body.source_assistant_id:
+            from .management import Configuration, settings_record
+
+            source = db.get(Assistant, body.source_assistant_id)
+            if not source or source.project_id != scope[0].id:
+                raise HTTPException(404, "ASSISTANT_NOT_FOUND")
+            configuration = Configuration.model_validate(
+                {
+                    **settings_record(db, source)["configuration"],
+                    "name": body.name,
+                    "allowed_domains": [],
+                }
+            ).model_dump()
+        assistant = Assistant(
+            project_id=scope[0].id,
+            name=body.name,
+            welcome_message=configuration["welcome_message"]
+            if configuration
+            else body.welcome_message,
+        )
         db.add(assistant)
+        if configuration:
+            import json
+
+            from .database import AssistantSettings
+
+            db.flush()
+            db.add(
+                AssistantSettings(
+                    assistant_id=assistant.id, configuration=json.dumps(configuration)
+                )
+            )
         db.commit()
         return {"id": assistant.id, "name": assistant.name, "status": assistant.status}
 

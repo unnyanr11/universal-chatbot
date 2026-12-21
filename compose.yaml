@@ -17,10 +17,13 @@ services:
     build:
       context: .
       dockerfile: infra/Dockerfile
+      args:
+        ENABLE_OCR: ${OCR_ENABLED:-0}
     environment: &api-env
       DATABASE_URL: postgresql+psycopg://assistant:${POSTGRES_PASSWORD}@db/assistant
       APP_ENV: development
       OLLAMA_BASE_URL: http://ollama:11434
+      OCR_ENABLED: ${OCR_ENABLED:-0}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
       OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-}
       PROVIDER_SECRET_KEY: ${PROVIDER_SECRET_KEY:-}
@@ -40,6 +43,8 @@ services:
     build:
       context: .
       dockerfile: infra/Dockerfile
+      args:
+        ENABLE_OCR: ${OCR_ENABLED:-0}
     environment: *api-env
     restart: unless-stopped
     healthcheck:
@@ -56,6 +61,8 @@ services:
     build:
       context: .
       dockerfile: infra/Dockerfile
+      args:
+        ENABLE_OCR: ${OCR_ENABLED:-0}
     environment: *api-env
     command: [python, -m, platform_api.worker]
     depends_on:

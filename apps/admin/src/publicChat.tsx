@@ -124,6 +124,7 @@ function PublicChat() {
                 ? {
                     role: "assistant",
                     text: result.text,
+                    messageId: result.message_id,
                     citations: result.citations,
                     action: result.action,
                   }
@@ -184,6 +185,50 @@ function PublicChat() {
                 <p>{citation.text}</p>
               </details>
             ))}
+            {message.messageId && !message.provisional && !info?.preview && (
+              <div className="button-row feedback-row">
+                {([true, false] as const).map((helpful) => (
+                  <button
+                    key={String(helpful)}
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={message.helpful === helpful}
+                    onClick={async () => {
+                      try {
+                        await client.request(
+                          `/v1/assistants/${assistant}/feedback`,
+                          {
+                            method: "POST",
+                            body: JSON.stringify({
+                              message_id: message.messageId,
+                              helpful,
+                            }),
+                          },
+                        );
+                        setMessages((old) =>
+                          old.map((item) =>
+                            item.messageId === message.messageId
+                              ? { ...item, helpful }
+                              : item,
+                          ),
+                        );
+                        setNotice(
+                          "Feedback saved. Only the rating is shared in aggregate with the owner.",
+                        );
+                      } catch (error) {
+                        setError(
+                          error instanceof Error
+                            ? error.message
+                            : "Could not save feedback.",
+                        );
+                      }
+                    }}
+                  >
+                    {helpful ? "Helpful" : "Not helpful"}
+                  </button>
+                ))}
+              </div>
+            )}
             {message.action &&
               (info?.verified && !info.preview ? (
                 <InlineBooking action={message.action} />

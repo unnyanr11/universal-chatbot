@@ -13,6 +13,7 @@ export interface ChatActionReference {
   type: "appointment_form";
 }
 export interface ChatResult {
+  message_id?: string;
   action?: ChatActionReference;
   conversation_id: string;
   text: string;
@@ -53,6 +54,11 @@ export class ApiError extends Error {
         "The saved settings changed in another window. Reload the saved draft before making further edits.",
       SAVE_CURRENT_CONFIGURATION_FIRST:
         "Save or reload the current draft before publishing.",
+      OCR_NOT_ENABLED:
+        "Image OCR is not enabled on this server. Upload a text document instead.",
+      SUPPORTED_DOCUMENT_TYPES:
+        "Choose TXT, Markdown, CSV, DOCX, XLSX, PDF, PNG or JPEG.",
+      SITEMAP_FETCH_FAILED: "Could not read that public HTTPS sitemap.",
       SIGNUP_DISABLED: "New registrations are currently closed.",
     };
     super(

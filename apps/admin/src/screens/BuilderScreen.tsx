@@ -48,7 +48,22 @@ export function BuilderScreen({ studio }: { studio: StudioState }) {
   const [record, setRecord] = useState<SettingsRecord>();
   const [draft, setDraft] = useState<Config>();
   const [domainText, setDomainText] = useState("");
-  const [step, setStep] = useState(0);
+  const progressKey = "builder-step:" + studio.assistant;
+  const [step, setStep] = useState(() => {
+    try {
+      const saved = Number(sessionStorage.getItem(progressKey) || 0);
+      return Number.isInteger(saved) && saved >= 0 && saved <= 4 ? saved : 0;
+    } catch {
+      return 0;
+    }
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(progressKey, String(step));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [step, progressKey]);
   const [reviewed, setReviewed] = useState(false);
   const [previewUrl, setPreviewUrl] = useState("");
   const [notice, setNotice] = useState("");
@@ -71,6 +86,8 @@ export function BuilderScreen({ studio }: { studio: StudioState }) {
   useEffect(() => {
     if (initial.data) {
       setRecord(initial.data);
+      if (!initial.data.published_version)
+        setStep((current) => (current === 4 ? 3 : current));
       setDraft(initial.data.configuration);
       setDomainText(initial.data.configuration.allowed_domains.join("\n"));
     }

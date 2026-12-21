@@ -90,18 +90,20 @@ def chat_stream(
                         [],
                     )
                 db.add(Message(conversation_id=conversation_id, role="user", text=question))
-                db.add(
-                    Message(
-                        conversation_id=conversation_id,
-                        role="assistant",
-                        text=answer,
-                        citation_ids=json.dumps([c["chunk_id"] for c in active]),
-                    )
+                answer_record = Message(
+                    conversation_id=conversation_id,
+                    role="assistant",
+                    text=answer,
+                    citation_ids=json.dumps([c["chunk_id"] for c in active]),
                 )
+                db.add(answer_record)
+                db.flush()
+                answer_id = answer_record.id
                 db.commit()
             yield event(
                 "result",
                 {
+                    "message_id": answer_id,
                     "conversation_id": conversation_id,
                     "text": answer,
                     "citations": active,

@@ -59,6 +59,8 @@ export type Tool = {
   output_schema?: Record<string, unknown>;
 };
 export type ChatMessage = {
+  messageId?: string;
+  helpful?: boolean;
   action?: ChatActionReference | null;
   provisional?: boolean;
   mode?: string;

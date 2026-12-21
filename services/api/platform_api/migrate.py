@@ -4,7 +4,7 @@ from sqlalchemy import text
 
 from .database import Base, connect, environment_database_url, is_supabase_database
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 
 def protect_supabase_tables(conn):
@@ -41,6 +41,13 @@ def migrate(url):
                         "ALTER TABLE assistant_integrations ADD COLUMN bookings_enabled BOOLEAN NOT NULL DEFAULT FALSE"
                     )
                 )
+            if (version or 0) < 11:
+                for statement in (
+                    "CREATE INDEX IF NOT EXISTS ix_documents_assistant_status ON documents (assistant_id, status)",
+                    "CREATE INDEX IF NOT EXISTS ix_chunks_document_ordinal ON chunks (document_id, ordinal)",
+                    "CREATE INDEX IF NOT EXISTS ix_jobs_claim ON jobs (state, attempts, lease_until)",
+                ):
+                    conn.execute(text(statement))
             for revision in range((version or 0) + 1, SCHEMA_VERSION + 1):
                 conn.execute(
                     text("INSERT INTO schema_version VALUES (:version)"), {"version": revision}

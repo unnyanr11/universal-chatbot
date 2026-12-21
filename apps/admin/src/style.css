@@ -1365,3 +1365,36 @@ summary {
     grid-template-columns: 1fr;
   }
 }
+
+.workflow-map {
+  display: grid;
+  justify-items: stretch;
+  gap: 6px;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: #f6f8f5;
+}
+.workflow-map-step {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.workflow-map-step button {
+  width: min(100%, 350px);
+  display: grid;
+  text-align: left;
+  gap: 5px;
+  border: 1px solid #c4d6c9;
+  cursor: grab;
+}
+.workflow-map-step button:active {
+  cursor: grabbing;
+}
+.workflow-map-step small {
+  color: var(--muted);
+}
+.feedback-row button[aria-pressed="true"] {
+  border-color: var(--green);
+  background: #e4eee7;
+}

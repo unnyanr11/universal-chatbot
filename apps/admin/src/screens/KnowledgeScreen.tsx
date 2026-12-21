@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type StudioState } from "../useStudio";
 import { client } from "../model";
+import { KnowledgeQuality } from "../features/KnowledgeQuality";
 import { type Citation } from "../../../../packages/js-sdk/index";
 export function KnowledgeScreen({
   studio,
@@ -28,6 +29,8 @@ export function KnowledgeScreen({
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [progress, setProgress] = useState("");
+  const [faqQuestion, setFaqQuestion] = useState("");
+  const [faqAnswer, setFaqAnswer] = useState("");
   async function uploadFiles(files: File[]) {
     if (!files.length || !assistant || busy) return;
     await action(async () => {
@@ -69,7 +72,8 @@ export function KnowledgeScreen({
           <div>
             <h2>Approved knowledge</h2>
             <p className="muted">
-              TXT, Markdown, CSV, DOCX and text PDFs · Up to 2 MB · No OCR
+              TXT, Markdown, CSV, XLSX, DOCX and PDF · Up to 2 MB ·
+              Image/scanned OCR requires operator setup
             </p>
           </div>
           <label className="upload">
@@ -78,7 +82,7 @@ export function KnowledgeScreen({
               aria-label="Upload source"
               disabled={busy || !assistant}
               type="file"
-              accept=".txt,.md,.pdf,.csv,.docx"
+              accept=".txt,.md,.pdf,.csv,.docx,.xlsx,.png,.jpg,.jpeg"
               multiple
               onChange={(e) => {
                 const files = Array.from(e.target.files ?? []);
@@ -129,6 +133,50 @@ export function KnowledgeScreen({
               disabled={busy || !assistant || !title.trim() || !content.trim()}
             >
               Add written source
+            </button>
+          </form>
+        </details>
+        <details>
+          <summary>Add a structured FAQ</summary>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!faqQuestion.trim() || !faqAnswer.trim()) return;
+              void uploadFiles([
+                new File(
+                  [
+                    `Question: ${faqQuestion.trim()}\nAnswer: ${faqAnswer.trim()}`,
+                  ],
+                  "FAQ - " + faqQuestion.trim().slice(0, 100) + ".txt",
+                  { type: "text/plain" },
+                ),
+              ]);
+            }}
+          >
+            <label>
+              FAQ question
+              <input
+                required
+                maxLength={300}
+                value={faqQuestion}
+                onChange={(e) => setFaqQuestion(e.target.value)}
+              />
+            </label>
+            <label>
+              FAQ answer
+              <textarea
+                required
+                maxLength={8000}
+                value={faqAnswer}
+                onChange={(e) => setFaqAnswer(e.target.value)}
+              />
+            </label>
+            <button
+              disabled={
+                busy || !assistant || !faqQuestion.trim() || !faqAnswer.trim()
+              }
+            >
+              Add approved FAQ
             </button>
           </form>
         </details>
@@ -193,6 +241,9 @@ export function KnowledgeScreen({
           </div>
         )}
       </section>
+      {!simple && assistant && (
+        <KnowledgeQuality key={assistant} assistant={assistant} />
+      )}
       {!simple && (
         <section className="panel">
           <h2>Test knowledge search</h2>

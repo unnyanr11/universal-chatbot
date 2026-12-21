@@ -171,3 +171,5 @@ To let visitors register and build their own chatbots, follow [Public signup set
 ## Visual chatbot builder
 
 Open **Builder** in Studio to design, add knowledge, privately test, publish and share an assistant through one visual workflow. Read the [no-code builder guide](docs/NO_CODE_BUILDER.md). Existing advanced management screens remain available.
+
+For the advanced knowledge, optional OCR, Excel, evaluation and workflow-map increment, see the [roadmap progress and deployment notes](docs/ADVANCED_ROADMAP_PROGRESS.md).

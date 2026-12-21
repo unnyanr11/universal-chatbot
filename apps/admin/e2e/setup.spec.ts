@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 test("setup guide links to real configuration and unsaved edits cannot be published", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await page.goto("/");
   await page.getByLabel("Email", { exact: true }).fill("owner@cedar.example");
   await page

@@ -89,7 +89,7 @@ def run_once(sessions):
         document = db.get(Document, claimed)
         if not document:
             return True
-        data, kind = document.content, document.kind
+        data, kind, assistant_id = document.content, document.kind, document.assistant_id
     try:
         result = subprocess.run(
             [sys.executable, "-m", "platform_api.extract", kind],
@@ -101,27 +101,48 @@ def run_once(sessions):
         chunks = json.loads(result.stdout)
         failure = ""
     except (subprocess.SubprocessError, ValueError):
-        chunks, failure = [], "Extraction failed or exceeded limits; use UTF-8 text or a text PDF."
+        chunks, failure = (
+            [],
+            "Extraction failed or exceeded limits; check the file format or OCR availability.",
+        )
     embeddings, embedding_warning = [], ""
     model = os.getenv("OLLAMA_EMBED_MODEL", "")
     if model and chunks and not failure and len(chunks) <= 64:
         try:
-            for offset in range(0, len(chunks), 16):
+            # Reuse exact chunks from ready sources within the same assistant and model.
+            texts = list(dict.fromkeys(chunk["text"] for chunk in chunks))
+            with sessions() as db:
+                cached = {
+                    text: json.loads(vector)
+                    for text, vector in db.execute(
+                        select(Chunk.text, Embedding.vector)
+                        .join(Embedding, Embedding.chunk_id == Chunk.id)
+                        .join(Document, Document.id == Chunk.document_id)
+                        .where(
+                            Document.assistant_id == assistant_id,
+                            Document.status == "ready",
+                            Embedding.model == model,
+                            Chunk.text.in_(texts),
+                        )
+                        .limit(512)
+                    )
+                }
+            missing = [text for text in texts if text not in cached]
+            for offset in range(0, len(missing), 16):
                 with sessions.begin() as lease_db:
                     lease_db.execute(
                         update(Job)
                         .where(Job.document_id == claimed, Job.lease_token == token)
                         .values(lease_until=int(time.time()) + 90)
                     )
-                embeddings.extend(
-                    asyncio.run(
-                        embed_texts(
-                            os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
-                            model,
-                            [chunk["text"] for chunk in chunks[offset : offset + 16]],
-                        )
+                batch = missing[offset : offset + 16]
+                vectors = asyncio.run(
+                    embed_texts(
+                        os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"), model, batch
                     )
                 )
+                cached.update(zip(batch, vectors, strict=True))
+            embeddings = [cached[chunk["text"]] for chunk in chunks]
         except ProviderUnavailable:
             embeddings = []
             embedding_warning = "Lexical index ready; local semantic indexing failed."

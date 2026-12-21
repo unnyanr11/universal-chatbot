@@ -37,10 +37,12 @@
 
 ## Remaining work before a broad hosted launch
 
-Model discovery (varies by provider), OCR, Excel import, sitemap crawling and
-automatic recrawling, document replacement, managed vector indexes, response
+Model discovery (varies by provider), automatic sitemap crawling and
+recrawling, document replacement, managed vector indexes, response
 caching with publication-aware invalidation, native mobile SDKs and platform
 marketplace apps are not part of this release. Account recovery, CAPTCHA,
 production load testing, backups, email delivery and real third-party
 installation acceptance require additional implementation or configured
 hosting services. Do not advertise these as completed features.
+
+The subsequent [advanced knowledge release](ADVANCED_ROADMAP_PROGRESS.md) adds optional OCR, Excel, sitemap discovery, BM25, embedding reuse and reviewed retrieval testing.

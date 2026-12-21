@@ -71,6 +71,8 @@ const types = [
 ];
 export function Workflows({ project }: { project: string }) {
   const editor = useRef<HTMLElement | null>(null);
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [graphNotice, setGraphNotice] = useState("");
   const root = `/v1/projects/${project}`;
   const [tick, setTick] = useState(0),
     [draft, setDraft] = useState<Definition>(structuredClone(template)),
@@ -97,6 +99,66 @@ export function Workflows({ project }: { project: string }) {
       ...old,
       nodes: old.nodes.map((n, i) => (i === index ? { ...n, ...patch } : n)),
     }));
+  }
+  function moveNode(from: number, to: number) {
+    if (
+      from === to ||
+      from < 0 ||
+      to < 0 ||
+      from >= draft.nodes.length ||
+      to >= draft.nodes.length
+    )
+      return;
+    const order = draft.nodes.map((_, i) => i);
+    order.splice(to, 0, order.splice(from, 1)[0]);
+    const nodes = order.map((i) => {
+      const node = draft.nodes[i];
+      return node.type === "branch" && node.target !== undefined
+        ? { ...node, target: order.indexOf(node.target) }
+        : node;
+    });
+    if (
+      nodes.at(-1)?.type !== "end" ||
+      nodes.some(
+        (node, i) =>
+          node.type === "branch" &&
+          (node.target === undefined || node.target <= i),
+      )
+    ) {
+      setGraphNotice(
+        "This move would break a forward branch or the final End step.",
+      );
+      return;
+    }
+    setGraphNotice("");
+    setDraft({ ...draft, nodes });
+  }
+  function removeNode(index: number) {
+    if (
+      (draft.nodes.at(-1)?.type === "end" &&
+        index === draft.nodes.length - 1) ||
+      draft.nodes.some(
+        (node) => node.type === "branch" && node.target === index,
+      )
+    ) {
+      setGraphNotice(
+        "Change the branch target before removing this step; the final End step must remain.",
+      );
+      return;
+    }
+    setGraphNotice("");
+    setDraft({
+      ...draft,
+      nodes: draft.nodes
+        .filter((_, i) => i !== index)
+        .map((node) =>
+          node.type === "branch" &&
+          node.target !== undefined &&
+          node.target > index
+            ? { ...node, target: node.target - 1 }
+            : node,
+        ),
+    });
   }
   async function save() {
     if (
@@ -189,33 +251,75 @@ export function Workflows({ project }: { project: string }) {
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             />
           </label>
+          <div className="workflow-map" aria-label="Visual workflow map">
+            {draft.nodes.map((node, index) => (
+              <div className="workflow-map-step" key={index}>
+                <button
+                  type="button"
+                  draggable
+                  disabled={job.busy}
+                  onDragStart={(event) => {
+                    setDragged(index);
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", String(index));
+                  }}
+                  onDragEnd={() => setDragged(null)}
+                  onDragOver={(event) => {
+                    if (dragged !== null) event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    if (dragged !== null) moveNode(dragged, index);
+                    setDragged(null);
+                  }}
+                  onClick={() =>
+                    editor.current
+                      ?.querySelector(`[data-step="${index}"]`)
+                      ?.scrollIntoView({ block: "center", behavior: "smooth" })
+                  }
+                >
+                  <strong>
+                    {index + 1}. {node.type.replaceAll("_", " ")}
+                  </strong>
+                  <small>
+                    {node.label ||
+                      (node.type === "branch"
+                        ? `If matched → step ${(node.target ?? -1) + 1}`
+                        : node.type === "end"
+                          ? "Finish"
+                          : "Continue to next step")}
+                  </small>
+                </button>
+                {index < draft.nodes.length - 1 && (
+                  <span aria-hidden="true">↓</span>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="fine">
+            Drag steps to reorder or use the move buttons. Branch targets remain
+            attached to their original steps.
+          </p>
+          {graphNotice && (
+            <p className="notice" role="status">
+              {graphNotice}
+            </p>
+          )}
           {draft.nodes.map((node, index) => (
-            <article className="workflow-node" key={index}>
+            <article className="workflow-node" data-step={index} key={index}>
               <div className="section-heading">
                 <strong>Step {index + 1}</strong>
                 <div>
                   <button
                     aria-label={`Move step ${index + 1} up`}
                     disabled={index === 0}
-                    onClick={() => {
-                      const nodes = [...draft.nodes];
-                      [nodes[index - 1], nodes[index]] = [
-                        nodes[index],
-                        nodes[index - 1],
-                      ];
-                      setDraft({ ...draft, nodes });
-                    }}
+                    onClick={() => moveNode(index, index - 1)}
                   >
                     ↑
                   </button>
                   <button
                     aria-label={`Remove step ${index + 1}`}
-                    onClick={() =>
-                      setDraft({
-                        ...draft,
-                        nodes: draft.nodes.filter((_, i) => i !== index),
-                      })
-                    }
+                    onClick={() => removeNode(index)}
                   >
                     ×
                   </button>

@@ -24,6 +24,7 @@ export function Onboarding({
   }>(websiteOnly ? "" : "/v1/assistant-templates");
   const [template, setTemplate] = useState("faq");
   const [url, setUrl] = useState("");
+  const [sitemap, setSitemap] = useState<{ kind: string; urls: string[] }>();
   const [review, setReview] = useState<Review>();
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState("");
@@ -92,6 +93,69 @@ export function Onboarding({
         approval. JavaScript-rendered content, private sites and automatic
         whole-site crawling are not imported.
       </p>
+      <details>
+        <summary>Discover pages from a sitemap</summary>
+        <p className="muted">
+          Enter a public HTTPS sitemap URL. Select a page or nested sitemap to
+          review. Nothing is imported automatically.
+        </p>
+        <button
+          disabled={task.busy || !url.trim()}
+          type="button"
+          onClick={() =>
+            void task.task(async () => {
+              setSitemap(
+                await client.request(root + "/sitemap-discovery", {
+                  method: "POST",
+                  body: JSON.stringify({ url }),
+                }),
+              );
+              setReview(undefined);
+            })
+          }
+        >
+          Discover sitemap at entered URL
+        </button>
+        {sitemap && (
+          <div className="source-list">
+            <p>{sitemap.urls.length} same-site links found (up to 50).</p>
+            {sitemap.urls.map((link) => (
+              <article key={link}>
+                <span className="grow" style={{ overflowWrap: "anywhere" }}>
+                  {link}
+                </span>
+                <button
+                  disabled={task.busy}
+                  onClick={() => {
+                    setUrl(link);
+                    setReview(undefined);
+                    void task.task(async () => {
+                      if (sitemap.kind === "sitemapindex")
+                        setSitemap(
+                          await client.request(root + "/sitemap-discovery", {
+                            method: "POST",
+                            body: JSON.stringify({ url: link }),
+                          }),
+                        );
+                      else
+                        setReview(
+                          await client.request(root + "/website-review", {
+                            method: "POST",
+                            body: JSON.stringify({ url: link }),
+                          }),
+                        );
+                    });
+                  }}
+                >
+                  {sitemap.kind === "sitemapindex"
+                    ? "Open sitemap"
+                    : "Review page"}
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
+      </details>
       <form
         onSubmit={(event) => {
           event.preventDefault();

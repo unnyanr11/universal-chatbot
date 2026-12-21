@@ -39,7 +39,7 @@ from .database import (
 from .inference import ProviderUnavailable
 from .management import Configuration, SaveConfiguration, audit, save_configuration, settings_record
 from .providers import cipher, resolve_provider, seal
-from .remote import RemoteError, read_page
+from .remote import RemoteError, discover_sitemap, read_page
 
 router = APIRouter(prefix="/v1")
 TEMPLATES = {
@@ -393,6 +393,17 @@ def preview(scope=Depends(assistant_scope), session=Depends(identity), db=Depend
 
 class URLInput(Input):
     url: str = Field(min_length=8, max_length=1000)
+
+
+@router.post("/assistants/{assistant_id}/sitemap-discovery")
+def sitemap_discovery(body: URLInput, scope=Depends(assistant_scope), db=Depends(database)):
+    require_writer(scope)
+    consume(db, scope[0].id, "imports", 10, int(time.time()) // 60)
+    db.commit()
+    try:
+        return discover_sitemap(body.url)
+    except (RemoteError, ValueError):
+        raise HTTPException(422, "SITEMAP_FETCH_FAILED") from None
 
 
 @router.post("/assistants/{assistant_id}/website-review", status_code=201)

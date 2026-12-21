@@ -7,6 +7,8 @@ COPY packages packages
 RUN cd apps/admin && npm run build
 
 FROM python:3.12-slim
+ARG ENABLE_OCR=0
+RUN if [ "$ENABLE_OCR" = "1" ]; then apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng poppler-utils && rm -rf /var/lib/apt/lists/*; fi
 WORKDIR /app
 COPY requirements.txt pyproject.toml ./
 COPY services ./services

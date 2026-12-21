@@ -167,3 +167,46 @@ def read_page(url):
         "font_family": page.font,
         "scripts": page.scripts,
     }
+
+
+def discover_sitemap(url):
+    """Discover a bounded list of same-host public HTTPS URLs, without crawling."""
+    from xml.etree import ElementTree
+
+    status, _, data, final = fetch(url, headers={"Accept": "application/xml,text/xml"})
+    if status != 200 or b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+        raise RemoteError("Invalid sitemap")
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        raise RemoteError("Invalid sitemap XML") from None
+    kind = root.tag.rsplit("}", 1)[-1]
+    if kind not in {"urlset", "sitemapindex"}:
+        raise RemoteError("Not a sitemap")
+    host = urlsplit(final).hostname
+    urls = []
+    seen = set()
+    for item in root:
+        if len(urls) >= 50:
+            break
+        for node in item:
+            if node.tag.rsplit("}", 1)[-1] != "loc":
+                continue
+            target = (node.text or "").strip()
+            try:
+                parts = urlsplit(target)
+                valid = (
+                    len(target) <= 1000
+                    and parts.scheme == "https"
+                    and parts.hostname == host
+                    and not parts.username
+                    and not parts.password
+                    and not parts.fragment
+                    and parts.port in {None, 443}
+                )
+            except ValueError:
+                valid = False
+            if valid and target not in seen:
+                seen.add(target)
+                urls.append(target)
+    return {"kind": kind, "urls": urls, "limit": 50}

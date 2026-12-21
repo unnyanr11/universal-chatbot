@@ -45,6 +45,7 @@ def identity(
         allowed = request.url.path.startswith(f"/v1/assistants/{assistant.id}/") and (
             suffix in {"/chat", "/widget-info", "/provider/status"}
             or re.fullmatch(r"/conversations(?:/[^/]+)?", suffix)
+            or (suffix == "/feedback" and request.method == "POST" and not widget.preview)
             or (suffix == "/leads" and request.method == "POST" and not widget.preview)
         )
         project_prefix = f"/v1/projects/{assistant.project_id}"

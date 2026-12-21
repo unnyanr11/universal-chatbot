@@ -166,6 +166,15 @@ class Message(Base):
     created_at: Mapped[float] = mapped_column(default=time.time)
 
 
+class AnswerFeedback(Base):
+    __tablename__ = "answer_feedback"
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    helpful: Mapped[bool]
+    created_at: Mapped[int] = mapped_column(default=lambda: int(time.time()))
+
+
 class Service(Base):
     __tablename__ = "services"
     id: Mapped[str] = mapped_column(primary_key=True, default=identifier)

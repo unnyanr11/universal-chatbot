@@ -28,6 +28,7 @@ function App() {
   const studio = useStudio();
   const [assistantName, setAssistantName] = React.useState("");
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [copyAppearance, setCopyAppearance] = React.useState(false);
   const {
     token,
     setToken,
@@ -217,6 +218,7 @@ function App() {
                 disabled={studio.busy}
                 onClick={() => {
                   setCreateOpen(true);
+                  setCopyAppearance(false);
                   setAssistantName("");
                   setTab("Builder");
                 }}
@@ -275,7 +277,12 @@ function App() {
                       api("/assistants"),
                       {
                         method: "POST",
-                        body: JSON.stringify({ name: assistantName.trim() }),
+                        body: JSON.stringify({
+                          name: assistantName.trim(),
+                          ...(copyAppearance && assistant
+                            ? { source_assistant_id: assistant }
+                            : {}),
+                        }),
                       },
                     );
                     setAssistants((old) => [...old, a]);
@@ -296,6 +303,17 @@ function App() {
                     required
                   />
                 </label>
+                {assistant && (
+                  <label className="check-label">
+                    <input
+                      type="checkbox"
+                      checked={copyAppearance}
+                      onChange={(e) => setCopyAppearance(e.target.checked)}
+                    />{" "}
+                    Copy the selected assistant’s appearance and settings (not
+                    knowledge, credentials or public access)
+                  </label>
+                )}
                 <button
                   className="primary"
                   disabled={studio.busy || !assistantName.trim()}
