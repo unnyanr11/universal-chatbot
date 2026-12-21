@@ -36,24 +36,21 @@ def chat_stream(
 
     async def events():
         from .database import Project
-        from .usage import reserve
+        from .token_usage import measured_attempt
 
         yield event("meta", {"conversation_id": conversation_id, "provisional": True})
         answer = ""
         try:
-            reserve(request.app.state.sessions, assistant_id)
-            async with aclosing(
-                stream_completion(
-                    provider if provider is not None else request.app.state.provider, prompt
-                )
-            ) as tokens:
-                async for token in tokens:
-                    if await request.is_disconnected():
-                        return
-                    answer += token
-                    if len(answer) > 16000:
-                        raise ProviderUnavailable("Output budget exceeded")
-                    yield event("token", {"text": token})
+            selected = provider if provider is not None else request.app.state.provider
+            with measured_attempt(request.app.state.sessions, assistant_id, selected):
+                async with aclosing(stream_completion(selected, prompt)) as tokens:
+                    async for token in tokens:
+                        if await request.is_disconnected():
+                            return
+                        answer += token
+                        if len(answer) > 16000:
+                            raise ProviderUnavailable("Output budget exceeded")
+                        yield event("token", {"text": token})
             with request.app.state.sessions() as db:
                 current = db.get(Session, session_digest)
                 project = db.get(Project, project_id)

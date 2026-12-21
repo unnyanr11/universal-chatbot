@@ -5,6 +5,8 @@ from typing import Protocol
 
 import httpx
 
+from .token_report import local_usage
+
 
 class ProviderUnavailable(Exception):
     def __init__(self, message=None, *, code="INFERENCE_UNAVAILABLE"):
@@ -69,7 +71,9 @@ class OllamaProvider:
                     },
                 )
                 response.raise_for_status()
-                return response.json()["message"]["content"]
+                payload = response.json()
+                local_usage(payload)
+                return payload["message"]["content"]
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             raise ProviderUnavailable("Local inference failed; no answer was generated") from exc
 
@@ -130,6 +134,8 @@ async def _ollama_stream(provider: OllamaProvider, prompt: str):
                             payload = json.loads(line)
                             if payload.get("error"):
                                 raise ProviderUnavailable("Local model stream failed")
+                            if payload.get("done") is True:
+                                local_usage(payload)
                             content = payload.get("message", {}).get("content", "")
                             if content:
                                 yield content

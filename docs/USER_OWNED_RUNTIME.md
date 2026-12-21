@@ -29,7 +29,7 @@ This is a deliberate change in the default hosting model. Central chat/widget/wo
 
 ## Operator rollout
 
-- Back up the database and run `python -m platform_api.migrate` (schema 15).
+- Back up the database and run `python -m platform_api.migrate` (schema 16).
 - Deploy the API and frontend, and restart the worker using the **same** policy. Leave `PUBLIC_WORKSPACE_RUNTIME=external` (default). The compatibility value `managed` deliberately allows older public-hosted behavior and should be used only if the operator accepts its resource costs.
 - Operator/bootstrap trusted workspaces continue to use the existing hosted functions. Public workspace endpoints fail closed, including newly added endpoints that are not on the control-plane allowlist. Explicit invitations to a trusted workspace still grant the permissions of that trusted workspace.
 - The worker excludes public documents, source backfill, website watches, reminder delivery and webhook deliveries from claims. Existing queued tasks remain retained rather than silently marked successful or deleted. Restart both processes together so older running workers do not continue offloaded jobs. Idle polling backs off to 15 seconds and routine expiry cleanup runs roughly every minute.
@@ -64,3 +64,7 @@ Published assistants default to exact, same-user automatic answer reuse. The use
 ### Backup AI connection
 
 After migrating to schema 15, open Settings → Optional backup AI model. Select a model and save your own connection credentials. Cloud connections require separate consent because the backup may receive the same question and source context. Saving activates failover for Automatic mode; disconnect the backup to revert to primary-only generation. Both attempts and each connection test consume the existing daily AI allowance. Failed requests may still be billed by providers; connect only services on your own runtime and account. No backup credentials or inference traffic go through the external-only portal.
+
+### AI token usage and estimated costs
+
+After schema 16, open Settings → AI request budget → Token usage and estimated cost. Enter your own model's flat input and output USD prices per million tokens, or leave both blank if unknown. Model changes deactivate old rates. Costs are estimates for reported, priced generation attempts only; missing reports are not free requests. The counters are stored only on the executing runtime, with no additional central database calls.

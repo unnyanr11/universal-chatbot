@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .inference import ProviderUnavailable
+from .token_report import cloud_usage
 
 PRESETS = {
     "openai": ("OpenAI", "https://api.openai.com/v1"),
@@ -137,6 +138,8 @@ class CloudProvider:
             body["max_tokens"] = self.max_tokens
         else:
             body[self.token_parameter] = self.max_tokens
+        if stream and self.name == "openai":
+            body["stream_options"] = {"include_usage": True}
         return path, headers, body
 
     async def _generate(self, prompt, streaming):
@@ -164,6 +167,9 @@ class CloudProvider:
                                 if len(raw) > 1_000_000:
                                     raise ValueError("Provider response too large")
                             payload = json.loads(raw)
+                            if not isinstance(payload, dict):
+                                raise ValueError("Invalid provider payload")
+                            cloud_usage(payload.get("usage"), claude=self.name == "claude")
                             if self.name == "claude":
                                 reason = payload.get("stop_reason")
                                 answer = text_content(payload["content"])
@@ -179,19 +185,34 @@ class CloudProvider:
                         if "text/event-stream" not in response.headers.get("content-type", ""):
                             raise ValueError("Expected SSE")
                         finished, length = False, 0
+                        claude_counts, compatible_counts = {}, None
                         async for data in sse_data(response):
                             if data == "[DONE]":
                                 finished = True
                                 break
                             payload = json.loads(data)
+                            if not isinstance(payload, dict):
+                                raise ValueError("Invalid provider event")
                             if "error" in payload or payload.get("type") == "error":
                                 raise ProviderUnavailable(code="PROVIDER_STREAM_FAILED")
                             answer = ""
                             if self.name == "claude":
-                                if payload.get("type") == "message_stop":
-                                    finished = True
-                                if payload.get("type") == "message_delta":
+                                kind = payload.get("type")
+                                if kind == "message_start":
+                                    message = payload.get("message")
+                                    usage = (
+                                        message.get("usage") if isinstance(message, dict) else None
+                                    )
+                                    if isinstance(usage, dict):
+                                        claude_counts.update(usage)
+                                if kind == "message_delta":
+                                    usage = payload.get("usage")
+                                    if isinstance(usage, dict):
+                                        claude_counts.update(usage)
                                     self.validate_stop(payload.get("delta", {}).get("stop_reason"))
+                                if kind == "message_stop":
+                                    finished = True
+                                    cloud_usage(claude_counts, claude=True)
                                 delta = payload.get("delta", {})
                                 if (
                                     payload.get("type") == "content_block_delta"
@@ -200,6 +221,12 @@ class CloudProvider:
                                     answer = text_content(delta.get("text"))
                             else:
                                 choices = payload.get("choices", [])
+                                usage = payload.get("usage")
+                                if isinstance(usage, dict) and (
+                                    not choices
+                                    or any(choice.get("finish_reason") for choice in choices)
+                                ):
+                                    compatible_counts = usage
                                 if choices:
                                     choice = choices[0]
                                     reason = choice.get("finish_reason")
@@ -214,6 +241,8 @@ class CloudProvider:
                                 yield answer
                         if not finished or not length:
                             raise ValueError("Empty or interrupted provider stream")
+                        if self.name != "claude":
+                            cloud_usage(compatible_counts)
         except httpx.TimeoutException:
             raise ProviderUnavailable(code="PROVIDER_TIMEOUT") from None
         except TimeoutError:

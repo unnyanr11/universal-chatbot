@@ -278,7 +278,7 @@ async def test(request: Request, scope=Depends(assistant_scope), db=Depends(data
 
 
 async def test_slot(request, scope, db, *, backup):
-    from .usage import reserve
+    from .token_usage import measured_attempt
 
     manager(scope)
     try:
@@ -293,8 +293,10 @@ async def test_slot(request, scope, db, *, backup):
         else:
             provider = resolve_provider(request, db, assistant_id)
         db.rollback()
-        reserve(request.app.state.sessions, assistant_id)
-        answer = await provider.complete("Reply with the single word Ready.")
+        with measured_attempt(
+            request.app.state.sessions, assistant_id, provider, "backup" if backup else "primary"
+        ):
+            answer = await provider.complete("Reply with the single word Ready.")
         if not answer.strip():
             raise ProviderUnavailable(code="PROVIDER_RESPONSE_INVALID")
         return {"status": "available"}

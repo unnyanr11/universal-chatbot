@@ -23,7 +23,7 @@ from .inference import ProviderUnavailable
 from .providers import provider_from_row, requires_own_key
 from .retrieval_scope import visible_documents
 from .runtime_policy import enforce_assistant
-from .usage import reserve
+from .token_usage import measured_attempt
 
 TOTAL_SECONDS = 65
 PRIMARY_WITH_BACKUP_SECONDS = 35
@@ -109,12 +109,13 @@ async def complete(request, assistant_id, provider, prompt, backup=None):
     """Return (answer, used_backup). No retries on auth, budget or invalid output."""
     sessions = request.app.state.sessions
     async with asyncio.timeout(TOTAL_SECONDS):
-        reserve(sessions, assistant_id)
         if backup is None:
-            return await provider.complete(prompt), False
-        try:
-            async with asyncio.timeout(PRIMARY_WITH_BACKUP_SECONDS):
+            with measured_attempt(sessions, assistant_id, provider):
                 return await provider.complete(prompt), False
+        try:
+            with measured_attempt(sessions, assistant_id, provider):
+                async with asyncio.timeout(PRIMARY_WITH_BACKUP_SECONDS):
+                    return await provider.complete(prompt), False
         except TimeoutError:
             pass
         except ProviderUnavailable as exc:
@@ -122,5 +123,5 @@ async def complete(request, assistant_id, provider, prompt, backup=None):
                 raise
         # Do not decrypt or contact an alternate connection until it is needed.
         alternate = backup.resolve(request)
-        reserve(sessions, assistant_id)
-        return await alternate.complete(prompt), True
+        with measured_attempt(sessions, assistant_id, alternate, "backup"):
+            return await alternate.complete(prompt), True

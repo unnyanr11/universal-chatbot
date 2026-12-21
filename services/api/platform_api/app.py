@@ -329,6 +329,7 @@ def create_app(database_url=None, provider=None):
     app.include_router(registration_router)
     from .integrations import router as integration_router
     from .providers import router as provider_router
+    from .token_usage import router as token_usage_router
     from .usage import router as usage_router
     from .webhooks import router as webhook_router
 
@@ -336,6 +337,7 @@ def create_app(database_url=None, provider=None):
     app.include_router(webhook_router)
     app.include_router(provider_router)
     app.include_router(usage_router)
+    app.include_router(token_usage_router)
     app.include_router(management_router)
     app.include_router(support_router)
     app.include_router(workflow_router)

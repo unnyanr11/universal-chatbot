@@ -50,6 +50,7 @@ def reserve(sessions, assistant_id):
         )
         if result.rowcount != 1:
             raise ProviderUnavailable(code="AI_DAILY_LIMIT_REACHED")
+    return day
 
 
 def snapshot(db, assistant_id, can_manage):

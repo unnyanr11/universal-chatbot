@@ -18,7 +18,7 @@ This release extends the existing no-code builder; it does not complete the full
 
 ## Deployment
 
-Run python -m platform_api.migrate (schema 15) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
+Run python -m platform_api.migrate (schema 16) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
 
 ## Second increment: indexed retrieval, website revision monitoring and answer routing
 
@@ -60,11 +60,18 @@ Public workspaces now default to external runtimes. The shared application retai
 - With a backup configured, the primary inference deadline is 35 seconds within the existing 65-second combined deadline. Each admitted attempt and standalone connection test counts against the same runtime daily quota; both providers may charge even if one times out. There are no parallel speculative requests or provider retries. The backup is resolved only after a qualifying failure, with fresh session, membership, workspace policy, source visibility, conversation, support handoff and configuration checks.
 - Backup responses use the same citation validation and source access checks as primary responses and are not inserted into the primary answer cache. If neither model can answer, automatic mode uses approved source passages (or a retry notice when access/knowledge changed). This is bounded failover, not automatic model benchmarking, prompt-complexity classification, price-aware routing or a monetary budget.
 
+## Eighth increment: token telemetry and owner-entered cost estimates
+
+- Schema 16 adds up to two constant-size aggregate rows per assistant (primary and backup). The runtime records provider-reported input/output tokens, reported and unreported admitted attempts, priced attempts and flat-rate cost estimates for the UTC day and lifetime. No prompt, response, credential or request log is stored by the meter. Existing admission limits remain authoritative; a cache hit or source/FAQ answer makes no generation attempt. A missing report is unknown, not zero tokens.
+- OpenAI-compatible JSON responses use prompt/completion totals when provided. OpenAI streaming explicitly requests the final usage frame; other compatible providers are parsed when they voluntarily report usage. Claude cumulative streaming usage is collected from message events, including cache read/creation input tokens in the input total. Ollama uses generation count fields. Malformed or incomplete reports are not guessed. Both failover attempts, standalone provider tests and interrupted generation are tracked separately; interruption may prevent a report.
+- Owners enter both standard flat input/output USD rates per million tokens (0–1000, up to three decimal places) on the runtime dashboard. Rates are model/endpoint-bound and applied at recording time, using integer nano-USD arithmetic; changing the model deactivates mismatched rates. Historical estimates are not repriced. Explicit zero rates differ from missing rates.
+- The estimate is partial, not a provider invoice, currency budget or hard spending cap. Cache-token pricing tiers, discounts, other fees, embeddings, deployment diagnostics, readiness probes and pre-upgrade traffic are outside this estimate. Unreported attempts, runtime crashes and telemetry storage failures may leave coverage gaps. No provider billing API, price scraper, extra background job or central workload is introduced.
+
 ## Remaining roadmap
 
 - Actual semantic/pgvector or ANN indexing, database-native PostgreSQL FTS, cross-encoder reranking and broader multilingual/hallucination evaluation. The portable keyword index is implemented; PostgreSQL production benchmarking remains.
 - Recursive scheduled crawling, bulk document replacement, richer metadata, content diff filtering and authorised cloud connectors. Reviewed website revisions and per-page schedules are implemented.
-- Fully persisted unsaved drafts, generated templates, model discovery, quality/price-aware routing, token and monetary cost budgets, governed automatic improvement proposals.
+- Fully persisted unsaved drafts, generated templates, model discovery, quality/price-aware routing, provider billing reconciliation and token/monetary hard budgets, governed automatic improvement proposals.
 - Free-form graph editor, new workflow nodes, approved external API and OAuth connectors; the current visual map reorders the existing forward sequence.
 - Native SDK distribution, vendor marketplace apps, messaging/voice integrations, realtime inbox, external calendars/CRM, notifications.
 - Production security, account recovery/MFA, backups with restore drills, monitored hosting and real external-service acceptance. These require implementation/testing/configuration, not merely interface labels.

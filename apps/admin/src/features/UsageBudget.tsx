@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { client } from "../model";
+import { TokenUsage } from "./TokenUsage";
 import { ErrorNotice, useResource, useTask } from "./shared";
 
 type Usage = {
@@ -108,6 +109,7 @@ export function UsageBudget({ assistant }: { assistant: string }) {
       ) : (
         !error && <p role="status">Loading usage…</p>
       )}
+      <TokenUsage assistant={assistant} />
     </section>
   );
 }

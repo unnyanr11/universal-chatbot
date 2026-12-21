@@ -409,6 +409,31 @@ class AssistantUsage(Base):
     revision: Mapped[int]
 
 
+class AssistantTokenUsage(Base):
+    __tablename__ = "assistant_token_usage"
+    assistant_id: Mapped[str] = mapped_column(
+        ForeignKey("assistants.id", ondelete="CASCADE"), primary_key=True
+    )
+    slot: Mapped[str] = mapped_column(String(8), primary_key=True)
+    day: Mapped[int]
+    rate_key: Mapped[str] = mapped_column(default="")
+    input_rate: Mapped[int | None]
+    output_rate: Mapped[int | None]
+    revision: Mapped[int] = mapped_column(default=0)
+    today_input_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    today_output_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    today_reported: Mapped[int] = mapped_column(BigInteger, default=0)
+    today_unknown: Mapped[int] = mapped_column(BigInteger, default=0)
+    today_priced: Mapped[int] = mapped_column(BigInteger, default=0)
+    today_cost_nanos: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_input_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_output_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_reported: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_unknown: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_priced: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_cost_nanos: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
 class ProviderRecord:
     assistant_id: Mapped[str] = mapped_column(ForeignKey("assistants.id"), primary_key=True)
     provider: Mapped[str]
