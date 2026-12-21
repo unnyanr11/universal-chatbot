@@ -12,14 +12,16 @@ type Review = {
 export function Onboarding({
   assistant,
   onChanged,
+  websiteOnly = false,
 }: {
   assistant: string;
   onChanged: () => void;
+  websiteOnly?: boolean;
 }) {
   const root = `/v1/assistants/${assistant}`;
   const templates = useResource<{
     items: { id: string; name: string; description: string }[];
-  }>("/v1/assistant-templates");
+  }>(websiteOnly ? "" : "/v1/assistant-templates");
   const [template, setTemplate] = useState("faq");
   const [url, setUrl] = useState("");
   const [review, setReview] = useState<Review>();
@@ -28,54 +30,62 @@ export function Onboarding({
   const task = useTask();
   return (
     <section className="panel">
-      <h2>Guided onboarding</h2>
-      <p>
-        Start with a template, add approved information, test privately, then
-        publish and install. Appointments, enquiries and human support can be
-        added when needed.
-      </p>
+      {!websiteOnly && (
+        <>
+          <h2>Guided onboarding</h2>
+          <p>
+            Start with a template, add approved information, test privately,
+            then publish and install. Appointments, enquiries and human support
+            can be added when needed.
+          </p>
+        </>
+      )}
       <ErrorNotice error={task.error || templates.error} />
-      <label>
-        Starter template
-        <select
-          value={template}
-          onChange={(event) => setTemplate(event.target.value)}
-        >
-          {templates.data?.items.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="fine">
-        {
-          templates.data?.items.find((item) => item.id === template)
-            ?.description
-        }{" "}
-        Templates change the draft; they do not invent business facts, staff or
-        available appointments.
-      </p>
-      <button
-        disabled={task.busy}
-        onClick={() =>
-          task.task(async () => {
-            const config = await client.request<{ revision: number }>(
-              root + "/configuration",
-            );
-            await client.request(root + "/template", {
-              method: "POST",
-              body: JSON.stringify({ template, revision: config.revision }),
-            });
-            setNotice(
-              "Template saved as a draft. Review it in Settings before publishing.",
-            );
-            onChanged();
-          })
-        }
-      >
-        Apply starter template
-      </button>
+      {!websiteOnly && (
+        <>
+          <label>
+            Starter template
+            <select
+              value={template}
+              onChange={(event) => setTemplate(event.target.value)}
+            >
+              {templates.data?.items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="fine">
+            {
+              templates.data?.items.find((item) => item.id === template)
+                ?.description
+            }{" "}
+            Templates change the draft; they do not invent business facts, staff
+            or available appointments.
+          </p>
+          <button
+            disabled={task.busy}
+            onClick={() =>
+              task.task(async () => {
+                const config = await client.request<{ revision: number }>(
+                  root + "/configuration",
+                );
+                await client.request(root + "/template", {
+                  method: "POST",
+                  body: JSON.stringify({ template, revision: config.revision }),
+                });
+                setNotice(
+                  "Template saved as a draft. Review it in Settings before publishing.",
+                );
+                onChanged();
+              })
+            }
+          >
+            Apply starter template
+          </button>
+        </>
+      )}
       <h3>Import an approved website page</h3>
       <p>
         Enter one public HTTPS page at a time. Review its extracted text before
@@ -146,66 +156,72 @@ export function Onboarding({
             >
               Approve website import
             </button>
-            <button
-              disabled={task.busy}
-              onClick={() =>
-                task.task(async () => {
-                  const config = await client.request<{
-                    revision: number;
-                    configuration: Record<string, unknown>;
-                  }>(root + "/configuration");
-                  await client.request(root + "/configuration", {
-                    method: "PUT",
-                    body: JSON.stringify({
-                      revision: config.revision,
-                      configuration: {
-                        ...config.configuration,
-                        color: review.color,
-                        font_family: review.font_family,
-                      },
-                    }),
-                  });
-                  setNotice(
-                    "Suggested styling saved to the draft. Publish to apply it publicly.",
-                  );
-                  onChanged();
-                })
-              }
-            >
-              Use suggested styling in draft
-            </button>
+            {!websiteOnly && (
+              <button
+                disabled={task.busy}
+                onClick={() =>
+                  task.task(async () => {
+                    const config = await client.request<{
+                      revision: number;
+                      configuration: Record<string, unknown>;
+                    }>(root + "/configuration");
+                    await client.request(root + "/configuration", {
+                      method: "PUT",
+                      body: JSON.stringify({
+                        revision: config.revision,
+                        configuration: {
+                          ...config.configuration,
+                          color: review.color,
+                          font_family: review.font_family,
+                        },
+                      }),
+                    });
+                    setNotice(
+                      "Suggested styling saved to the draft. Publish to apply it publicly.",
+                    );
+                    onChanged();
+                  })
+                }
+              >
+                Use suggested styling in draft
+              </button>
+            )}
             <button onClick={() => setReview(undefined)}>Discard review</button>
           </div>
         </div>
       )}
-      <h3>Private staging preview</h3>
-      <p>
-        Test draft configuration and unpublished knowledge using an isolated
-        10-minute session. Real bookings, enquiries and handoffs are disabled in
-        preview.
-      </p>
-      <button
-        disabled={task.busy}
-        onClick={() =>
-          task.task(async () => {
-            const result = await client.request<{ access_token: string }>(
-              root + "/preview",
-              { method: "POST" },
-            );
-            setPreview(
-              `${location.origin}/chat.html?assistant=${encodeURIComponent(assistant)}#session=${encodeURIComponent(result.access_token)}`,
-            );
-          })
-        }
-      >
-        Create private draft preview
-      </button>
-      {preview && (
-        <p>
-          <a href={preview} target="_blank" rel="noopener noreferrer">
-            Open private draft preview
-          </a>
-        </p>
+      {!websiteOnly && (
+        <>
+          <h3>Private staging preview</h3>
+          <p>
+            Test draft configuration and unpublished knowledge using an isolated
+            10-minute session. Real bookings, enquiries and handoffs are
+            disabled in preview.
+          </p>
+          <button
+            disabled={task.busy}
+            onClick={() =>
+              task.task(async () => {
+                const result = await client.request<{ access_token: string }>(
+                  root + "/preview",
+                  { method: "POST" },
+                );
+                setPreview(
+                  `${location.origin}/chat.html?assistant=${encodeURIComponent(assistant)}#session=${encodeURIComponent(result.access_token)}`,
+                );
+              })
+            }
+          >
+            Create private draft preview
+          </button>
+          {preview && (
+            <p>
+              <a href={preview} target="_blank" rel="noopener noreferrer">
+                Open private draft preview
+              </a>
+            </p>
+          )}
+        </>
       )}
       {notice && <p role="status">{notice}</p>}
     </section>

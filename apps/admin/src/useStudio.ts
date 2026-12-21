@@ -50,6 +50,8 @@ export function useStudio() {
     [debugQuery, setDebugQuery] = useState(""),
     [results, setResults] = useState<(Citation & { score: number })[]>([]),
     [provider, setProvider] = useState("checking");
+  const currentScope = useRef({ assistant, project });
+  currentScope.current = { assistant, project };
   const controller = useRef<AbortController | null>(null);
   const chatEnd = useRef<HTMLDivElement | null>(null);
   const api = (suffix: string) => `/v1/projects/${project}${suffix}`;
@@ -96,11 +98,16 @@ export function useStudio() {
     const configuration = await client.request<{
       configuration: { color: string; suggested_questions: string[] };
     }>(bot("/configuration"));
+    if (currentScope.current.assistant !== assistant) return;
     setBranding(configuration.configuration);
     const bots = await client.request<{ items: Assistant[] }>(
       api("/assistants"),
     );
-    setAssistants(bots.items);
+    if (
+      currentScope.current.project === project &&
+      currentScope.current.assistant === assistant
+    )
+      setAssistants(bots.items);
   }
   async function refreshServices() {
     setServices(
@@ -113,9 +120,10 @@ export function useStudio() {
     );
   }
   async function refreshDocs() {
-    setDocs(
-      (await client.request<{ items: Document[] }>(bot("/documents"))).items,
+    const result = await client.request<{ items: Document[] }>(
+      bot("/documents"),
     );
+    if (currentScope.current.assistant === assistant) setDocs(result.items);
   }
   useEffect(() => {
     client.token = token;
@@ -250,7 +258,8 @@ export function useStudio() {
     };
   }, [assistant, processing]);
   useEffect(() => {
-    if (!assistant || !["Knowledge", "Get started"].includes(tab)) return;
+    if (!assistant || !["Knowledge", "Get started", "Builder"].includes(tab))
+      return;
     const abort = new AbortController();
     client
       .request<{ items: Document[] }>(bot("/documents"), {
@@ -294,7 +303,7 @@ export function useStudio() {
       });
       setPassword("");
       setToken(r.access_token);
-      if (r.public_account) setTab("Get started");
+      if (r.public_account) setTab("Builder");
     });
   }
   async function send(e: React.FormEvent) {

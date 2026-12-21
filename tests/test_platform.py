@@ -437,3 +437,37 @@ def test_chat_actions_collect_details_and_require_authoritative_confirmation(set
     with app.state.sessions() as db:
         assert not db.scalars(select(ChatAction)).all()
         assert len(db.scalars(select(Booking)).all()) == 1
+
+
+def test_builder_publish_checks_reviewed_sources_and_preserves_revision(setup):
+    client, app = setup
+    headers = auth(client)
+    assistant = bot_id(client, headers)
+    root = f"/v1/assistants/{assistant}"
+    first = upload_ready(client, app, headers, assistant, "Our office opens at nine.")
+    config = client.get(root + "/configuration", headers=headers).json()
+    saved = client.put(
+        root + "/configuration",
+        headers=headers,
+        json={"revision": config["revision"], "configuration": config["configuration"]},
+    ).json()
+    second = upload_ready(
+        client, app, headers, assistant, "Our office closes at five.", "hours.txt"
+    )
+    stale = client.post(
+        root + "/publish",
+        headers=headers,
+        json={"revision": saved["revision"], "expected_document_ids": [first]},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "KNOWLEDGE_CHANGED_REVIEW_AGAIN"
+    current = client.get(root + "/configuration", headers=headers).json()
+    assert current["revision"] == saved["revision"] and current["published_version"] == 0
+    published = client.post(
+        root + "/publish",
+        headers=headers,
+        json={"revision": current["revision"], "expected_document_ids": [second, first]},
+    )
+    assert published.status_code == 200, published.text
+    assert {item["id"] for item in published.json()["manifest"]["knowledge"]} == {first, second}
+    assert not client.get(root + "/integration", headers=headers).json()["enabled"]

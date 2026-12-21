@@ -48,7 +48,9 @@ export function Support({ project }: { project: string }) {
           requests.
         </p>
         <ErrorNotice error={error || job.error} />
-        <button onClick={() => setTick((v) => v + 1)}>Refresh inbox</button>
+        <button disabled={job.busy} onClick={() => setTick((v) => v + 1)}>
+          Refresh inbox
+        </button>
         {data?.items.length === 0 && (
           <p className="empty">No support requests.</p>
         )}
@@ -56,7 +58,12 @@ export function Support({ project }: { project: string }) {
           <button
             className="ticket-choice"
             key={t.id}
-            onClick={() => setSelected(t.id)}
+            disabled={job.busy}
+            onClick={() => {
+              setSelected(t.id);
+              setText("");
+              setInternal(false);
+            }}
           >
             <strong>{t.subject}</strong>
             <span className="badge">{t.state}</span>
@@ -118,6 +125,7 @@ export function Support({ project }: { project: string }) {
                   <label>
                     Reply or note
                     <textarea
+                      disabled={job.busy || ticket.state !== "assigned"}
                       value={text}
                       maxLength={4000}
                       required
@@ -127,6 +135,7 @@ export function Support({ project }: { project: string }) {
                   <label className="check-label">
                     <input
                       type="checkbox"
+                      disabled={job.busy || ticket.state !== "assigned"}
                       checked={internal}
                       onChange={(e) => setInternal(e.target.checked)}
                     />

@@ -22,7 +22,7 @@ export function OverviewScreen({ studio }: { studio: StudioState }) {
           </p>
           <button
             className="primary"
-            onClick={() => setTab(writer ? "Get started" : "Chat")}
+            onClick={() => setTab(writer ? "Builder" : "Chat")}
           >
             {writer ? "Set up your assistant →" : "Start a conversation →"}
           </button>

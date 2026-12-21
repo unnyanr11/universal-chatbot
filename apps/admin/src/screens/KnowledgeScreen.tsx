@@ -2,7 +2,13 @@ import { useState } from "react";
 import { type StudioState } from "../useStudio";
 import { client } from "../model";
 import { type Citation } from "../../../../packages/js-sdk/index";
-export function KnowledgeScreen({ studio }: { studio: StudioState }) {
+export function KnowledgeScreen({
+  studio,
+  simple = false,
+}: {
+  studio: StudioState;
+  simple?: boolean;
+}) {
   const {
     assistant,
     setNotice,
@@ -187,62 +193,66 @@ export function KnowledgeScreen({ studio }: { studio: StudioState }) {
           </div>
         )}
       </section>
-      <section className="panel">
-        <h2>Test knowledge search</h2>
-        <select
-          aria-label="Debug retrieval method"
-          value={retrieval}
-          onChange={(e) => setRetrieval(e.target.value)}
-        >
-          <option value="lexical">Lexical</option>
-          <option value="semantic">Semantic (local embeddings required)</option>
-          <option value="hybrid">Hybrid (local embeddings required)</option>
-        </select>
-        <p className="muted">
-          Lexical ranking scores describe search relevance, not answer
-          confidence.
-        </p>
-        <form
-          className="inline-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void action(async () =>
-              setResults(
-                (
-                  await client.request<{
-                    items: (Citation & { score: number })[];
-                  }>(
-                    bot(
-                      "/search?q=" +
-                        encodeURIComponent(debugQuery) +
-                        "&method=" +
-                        retrieval,
-                    ),
-                  )
-                ).items,
-              ),
-            );
-          }}
-        >
-          <input
-            aria-label="Search knowledge"
-            value={debugQuery}
-            onChange={(e) => setDebugQuery(e.target.value)}
-            placeholder="Search your sources…"
-            required
-          />
-          <button disabled={busy}>Search passages</button>
-        </form>
-        {results.map((r) => (
-          <article className="passage" key={r.chunk_id}>
-            <strong>
-              {r.title} · page {r.page}
-            </strong>
-            <span className="badge">Score {r.score}</span>
-            <p>{r.text}</p>
-          </article>
-        ))}
-      </section>
+      {!simple && (
+        <section className="panel">
+          <h2>Test knowledge search</h2>
+          <select
+            aria-label="Debug retrieval method"
+            value={retrieval}
+            onChange={(e) => setRetrieval(e.target.value)}
+          >
+            <option value="lexical">Lexical</option>
+            <option value="semantic">
+              Semantic (local embeddings required)
+            </option>
+            <option value="hybrid">Hybrid (local embeddings required)</option>
+          </select>
+          <p className="muted">
+            Lexical ranking scores describe search relevance, not answer
+            confidence.
+          </p>
+          <form
+            className="inline-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void action(async () =>
+                setResults(
+                  (
+                    await client.request<{
+                      items: (Citation & { score: number })[];
+                    }>(
+                      bot(
+                        "/search?q=" +
+                          encodeURIComponent(debugQuery) +
+                          "&method=" +
+                          retrieval,
+                      ),
+                    )
+                  ).items,
+                ),
+              );
+            }}
+          >
+            <input
+              aria-label="Search knowledge"
+              value={debugQuery}
+              onChange={(e) => setDebugQuery(e.target.value)}
+              placeholder="Search your sources…"
+              required
+            />
+            <button disabled={busy}>Search passages</button>
+          </form>
+          {results.map((r) => (
+            <article className="passage" key={r.chunk_id}>
+              <strong>
+                {r.title} · page {r.page}
+              </strong>
+              <span className="badge">Score {r.score}</span>
+              <p>{r.text}</p>
+            </article>
+          ))}
+        </section>
+      )}
     </>
   );
 }

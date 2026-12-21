@@ -75,6 +75,9 @@ test("human handoff, private notes and workspace erasure remain separate", async
     .getByLabel("Reply or note")
     .fill("A human agent is ready to assist.");
   await page.getByRole("button", { name: "Send human reply" }).click();
+  await expect(page.locator(".ticket-messages")).toContainText(
+    "A human agent is ready to assist.",
+  );
   await customer.getByRole("button", { name: "Refresh replies" }).click();
   await expect(customer.locator(".messages")).toContainText(
     "A human agent is ready to assist.",

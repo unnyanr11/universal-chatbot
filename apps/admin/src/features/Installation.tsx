@@ -44,14 +44,22 @@ const platforms = {
   },
 };
 type Platform = keyof typeof platforms;
-export function Installation({ assistant }: { assistant: string }) {
+export function Installation({
+  assistant,
+  simple = false,
+  brandColor = "#1e5548",
+}: {
+  assistant: string;
+  simple?: boolean;
+  brandColor?: string;
+}) {
   const root = `/v1/assistants/${assistant}`;
   const [tick, setTick] = useState(0),
     [draft, setDraft] = useState<Integration>();
   const data = useResource<Integration>(root + "/integration", tick);
   const [platform, setPlatform] = useState<Platform>("link");
   const [label, setLabel] = useState("Chat with us");
-  const [color, setColor] = useState("#1e5548");
+  const [color, setColor] = useState(brandColor);
   const [position, setPosition] = useState("right");
   const [host, setHost] = useState("");
   const [check, setCheck] = useState<Record<string, unknown>>();
@@ -67,6 +75,8 @@ export function Installation({ assistant }: { assistant: string }) {
       .replaceAll('"', "&quot;")
       .replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;");
+  const isLive = Boolean(data.data?.published && data.data.enabled);
+  const changed = JSON.stringify(draft) !== JSON.stringify(data.data);
   const snippet = `<script defer src="${location.origin}/widget-loader.js" data-public="1" data-assistant="${escape(assistant)}" data-label="${escape(label)}" data-color="${color}" data-position="${position}"></script>`;
   return (
     <section className="panel">
@@ -76,12 +86,18 @@ export function Installation({ assistant }: { assistant: string }) {
         <>
           <p>
             {draft.published
-              ? "Published content is available. Allow your website host in Settings and publish again after changing it."
+              ? simple
+                ? "Your saved version is published. Enable public chat below, then share its link or install the widget."
+                : "Published content is available. Allow your website host in Settings and publish again after changing it."
               : "Save and publish approved content in Settings before enabling public chat."}
           </p>
-          <label>
+          <p>
+            {isLive ? "Public chat is live." : "Public chat is not enabled."}
+          </p>
+          <label className="check-label">
             <input
               type="checkbox"
+              disabled={job.busy}
               checked={draft.enabled}
               onChange={(event) =>
                 setDraft({ ...draft, enabled: event.target.checked })
@@ -89,50 +105,56 @@ export function Installation({ assistant }: { assistant: string }) {
             />{" "}
             Enable public guest chat
           </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.lead_capture}
-              onChange={(event) =>
-                setDraft({ ...draft, lead_capture: event.target.checked })
-              }
-            />{" "}
-            Offer enquiry capture with visitor consent
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.support_enabled}
-              onChange={(event) =>
-                setDraft({ ...draft, support_enabled: event.target.checked })
-              }
-            />{" "}
-            Offer human support handoff
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.bookings_enabled}
-              onChange={(event) =>
-                setDraft({ ...draft, bookings_enabled: event.target.checked })
-              }
-            />{" "}
-            Offer appointments with verified customer identity
-          </label>
-          <label>
-            Daily public-message limit (UTC)
-            <input
-              type="number"
-              min={1}
-              max={10000}
-              value={draft.daily_limit}
-              onChange={(event) =>
-                setDraft({ ...draft, daily_limit: Number(event.target.value) })
-              }
-            />
-          </label>
+          <details open={!simple}>
+            <summary>Optional visitor features and usage limit</summary>
+            <label>
+              <input
+                type="checkbox"
+                checked={draft.lead_capture}
+                onChange={(event) =>
+                  setDraft({ ...draft, lead_capture: event.target.checked })
+                }
+              />{" "}
+              Offer enquiry capture with visitor consent
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={draft.support_enabled}
+                onChange={(event) =>
+                  setDraft({ ...draft, support_enabled: event.target.checked })
+                }
+              />{" "}
+              Offer human support handoff
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={draft.bookings_enabled}
+                onChange={(event) =>
+                  setDraft({ ...draft, bookings_enabled: event.target.checked })
+                }
+              />{" "}
+              Offer appointments with verified customer identity
+            </label>
+            <label>
+              Daily public-message limit (UTC)
+              <input
+                type="number"
+                min={1}
+                max={10000}
+                value={draft.daily_limit}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    daily_limit: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+          </details>
           <button
-            disabled={job.busy}
+            disabled={job.busy || !changed}
             onClick={() =>
               job.task(async () => {
                 await client.request(root + "/integration", {
@@ -161,6 +183,7 @@ export function Installation({ assistant }: { assistant: string }) {
       <label>
         Platform
         <select
+          aria-label="Platform"
           value={platform}
           onChange={(event) => setPlatform(event.target.value as Platform)}
         >
@@ -250,7 +273,7 @@ export function Installation({ assistant }: { assistant: string }) {
           Open shareable chat page
         </a>
       </div>
-      {(!draft?.published || !draft.enabled) && (
+      {!isLive && (
         <p className="muted">
           The live chat will become available once you publish your assistant
           and save guest chat as enabled.

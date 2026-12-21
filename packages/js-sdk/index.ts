@@ -47,6 +47,12 @@ export class ApiError extends Error {
         "Semantic search is not available. Try keyword search or ask your administrator to configure embeddings.",
       SEMANTIC_INDEX_NOT_READY:
         "Semantic search is still unavailable for these sources. Try keyword search.",
+      KNOWLEDGE_CHANGED_REVIEW_AGAIN:
+        "Your ready sources changed. Refresh the source list and review it again before publishing.",
+      CONFIGURATION_CHANGED_REFRESH:
+        "The saved settings changed in another window. Reload the saved draft before making further edits.",
+      SAVE_CURRENT_CONFIGURATION_FIRST:
+        "Save or reload the current draft before publishing.",
       SIGNUP_DISABLED: "New registrations are currently closed.",
     };
     super(

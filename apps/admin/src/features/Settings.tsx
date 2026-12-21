@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { client } from "../model";
 import { ErrorNotice, useResource, useTask, downloadJson } from "./shared";
-type Config = {
+export type Config = {
   name: string;
   welcome_message: string;
   description: string;
@@ -13,7 +13,7 @@ type Config = {
   suggested_questions: string[];
   allowed_domains: string[];
 };
-type Settings = {
+export type SettingsRecord = {
   revision: number;
   published_version: number;
   configuration: Config;
@@ -34,7 +34,10 @@ export function Settings({
   const [tick, setTick] = useState(0),
     [draft, setDraft] = useState<Config>();
   const [notice, setNotice] = useState("");
-  const { data, error } = useResource<Settings>(root + "/configuration", tick);
+  const { data, error } = useResource<SettingsRecord>(
+    root + "/configuration",
+    tick,
+  );
   const versions = useResource<{ items: Version[] }>(root + "/versions", tick);
   const job = useTask();
   useEffect(() => {

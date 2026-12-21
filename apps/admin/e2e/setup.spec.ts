@@ -75,7 +75,9 @@ test("setup guide links to real configuration and unsaved edits cannot be publis
     await expect(row).toHaveCount(0);
   }
   await page.getByRole("button", { name: "Integrate", exact: true }).click();
-  await page.getByLabel("Platform", { exact: true }).selectOption("html");
+  await page
+    .getByRole("combobox", { name: "Platform", exact: true })
+    .selectOption("html");
   await page.getByLabel("Chat button text").fill("Ask our team");
   await expect(
     page.locator("pre").filter({ hasText: "widget-loader.js" }),

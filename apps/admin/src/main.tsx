@@ -5,6 +5,11 @@ import { client, widget, type Assistant } from "./model";
 import "./style.css";
 import { LoginScreen } from "./screens/LoginScreen";
 import { OverviewScreen } from "./screens/OverviewScreen";
+const BuilderScreen = React.lazy(() =>
+  import("./screens/BuilderScreen").then((module) => ({
+    default: module.BuilderScreen,
+  })),
+);
 import { SetupScreen } from "./screens/SetupScreen";
 import { KnowledgeScreen } from "./screens/KnowledgeScreen";
 import { ChatScreen } from "./screens/ChatScreen";
@@ -22,6 +27,7 @@ import { Team, Join } from "./features/Team";
 function App() {
   const studio = useStudio();
   const [assistantName, setAssistantName] = React.useState("");
+  const [createOpen, setCreateOpen] = React.useState(false);
   const {
     token,
     setToken,
@@ -80,7 +86,7 @@ function App() {
           <nav>
             {[
               "Overview",
-              "Get started",
+              "Builder",
               "Knowledge",
               "Chat",
               "Appointments",
@@ -99,6 +105,7 @@ function App() {
                   [
                     "Settings",
                     "Get started",
+                    "Builder",
                     "Calendars",
                     "Workflows",
                     "Tools",
@@ -124,6 +131,7 @@ function App() {
                   className={tab === name ? "nav active" : "nav"}
                   aria-current={tab === name ? "page" : undefined}
                   onClick={() => {
+                    if (name !== "Builder") setCreateOpen(false);
                     setTab(name);
                     setError("");
                   }}
@@ -134,6 +142,7 @@ function App() {
                         {
                           Overview: "◫",
                           "Get started": "✓",
+                          Builder: "✦",
                           Knowledge: "▤",
                           Chat: "◌",
                           Appointments: "▦",
@@ -202,10 +211,27 @@ function App() {
                 Setup guide
               </button>
             )}
+            {writer && project && !widget && (
+              <button
+                className="text-button"
+                disabled={studio.busy}
+                onClick={() => {
+                  setCreateOpen(true);
+                  setAssistantName("");
+                  setTab("Builder");
+                }}
+              >
+                ＋ New chatbot
+              </button>
+            )}
             <select
+              disabled={studio.busy}
               aria-label="Assistant"
               value={assistant}
-              onChange={(e) => setAssistant(e.target.value)}
+              onChange={(e) => {
+                setCreateOpen(false);
+                setAssistant(e.target.value);
+              }}
             >
               {assistants.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -228,51 +254,72 @@ function App() {
             {notice}
           </div>
         )}
-        {writer && project && !assistant && (
-          <section className="panel">
-            <h2>Create your first assistant</h2>
-            <p>
-              Give it a name your customers will recognise. You can change this
-              later.
-            </p>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void action(async () => {
-                  const a = await client.request<Assistant>(
-                    api("/assistants"),
-                    {
-                      method: "POST",
-                      body: JSON.stringify({ name: assistantName.trim() }),
-                    },
-                  );
-                  setAssistants((old) => [...old, a]);
-                  setAssistant(a.id);
-                  setAssistantName("");
-                  setTab("Get started");
-                });
-              }}
-            >
-              <label>
-                Assistant name
-                <input
-                  value={assistantName}
-                  onChange={(event) => setAssistantName(event.target.value)}
-                  maxLength={100}
-                  placeholder="For example, Acme support"
-                  required
-                />
-              </label>
-              <button
-                className="primary"
-                disabled={studio.busy || !assistantName.trim()}
+        {writer &&
+          project &&
+          (!assistant || (tab === "Builder" && createOpen)) && (
+            <section className="panel">
+              <h2>
+                {assistant
+                  ? "Create a new chatbot"
+                  : "Create your first assistant"}
+              </h2>
+              <p>
+                Give it a name your customers will recognise. You can change
+                this later.
+              </p>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void action(async () => {
+                    const a = await client.request<Assistant>(
+                      api("/assistants"),
+                      {
+                        method: "POST",
+                        body: JSON.stringify({ name: assistantName.trim() }),
+                      },
+                    );
+                    setAssistants((old) => [...old, a]);
+                    setAssistant(a.id);
+                    setAssistantName("");
+                    setCreateOpen(false);
+                    setTab("Builder");
+                  });
+                }}
               >
-                Create assistant
-              </button>
-            </form>
-          </section>
-        )}
+                <label>
+                  Assistant name
+                  <input
+                    value={assistantName}
+                    onChange={(event) => setAssistantName(event.target.value)}
+                    maxLength={100}
+                    placeholder="For example, Acme support"
+                    required
+                  />
+                </label>
+                <button
+                  className="primary"
+                  disabled={studio.busy || !assistantName.trim()}
+                >
+                  Create assistant
+                </button>
+                {assistant && (
+                  <button
+                    type="button"
+                    disabled={studio.busy}
+                    onClick={() => setCreateOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </form>
+            </section>
+          )}
         {tab === "Overview" && <OverviewScreen studio={studio} />}
+        {writer && assistant && tab === "Builder" && !createOpen && (
+          <React.Suspense fallback={<p role="status">Opening your builder…</p>}>
+            <BuilderScreen key={assistant} studio={studio} />
+          </React.Suspense>
+        )}
         {writer && tab === "Get started" && <SetupScreen studio={studio} />}
         {tab === "Knowledge" && <KnowledgeScreen studio={studio} />}
         {tab === "Chat" && <ChatScreen studio={studio} />}

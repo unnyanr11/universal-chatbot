@@ -91,6 +91,11 @@ class Revision(BaseModel):
     revision: int = Field(ge=0)
 
 
+class PublishRevision(Revision):
+    # Optional optimistic check for the visual builder's reviewed source list.
+    expected_document_ids: list[str] | None = Field(default=None, max_length=100)
+
+
 class MemoryInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=500)
@@ -183,7 +188,7 @@ def save_configuration(
 
 @router.post("/assistants/{assistant_id}/publish")
 def publish(
-    body: Revision,
+    body: PublishRevision,
     request: Request,
     scope=Depends(assistant_scope),
     session=Depends(identity),
@@ -217,16 +222,23 @@ def publish(
     from .providers import metadata
 
     provider = metadata(request, db.get(AssistantProvider, assistant.id), db, assistant.id)
+    knowledge = [
+        {"id": d.id, "hash": d.content_hash}
+        for d in db.scalars(
+            select(Document)
+            .where(Document.assistant_id == assistant.id, Document.status == "ready")
+            .order_by(Document.id)
+        )
+    ]
+    if body.expected_document_ids is not None and sorted(body.expected_document_ids) != [
+        item["id"] for item in knowledge
+    ]:
+        # Undo the revision reservation too, so the owner can review and retry.
+        db.rollback()
+        raise HTTPException(409, "KNOWLEDGE_CHANGED_REVIEW_AGAIN")
     snapshot = {
         "configuration": json.loads(settings.configuration),
-        "knowledge": [
-            {"id": d.id, "hash": d.content_hash}
-            for d in db.scalars(
-                select(Document).where(
-                    Document.assistant_id == assistant.id, Document.status == "ready"
-                )
-            )
-        ],
+        "knowledge": knowledge,
         "prompt_version": 1,
         "tool_version": 1,
         "model": provider["model"],
