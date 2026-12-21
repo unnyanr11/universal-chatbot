@@ -8,6 +8,7 @@ export type Config = {
   color: string;
   font_family?: string;
   tone: string;
+  reuse_answers?: boolean;
   timezone: string;
   languages: string[];
   suggested_questions: string[];
@@ -167,6 +168,21 @@ export function Settings({
           </small>
         </label>
       </div>
+      <label>
+        <input
+          type="checkbox"
+          checked={draft.reuse_answers ?? true}
+          onChange={(event) =>
+            setDraft({ ...draft, reuse_answers: event.target.checked })
+          }
+        />{" "}
+        Reuse matching AI answers to save requests
+      </label>
+      <p className="fine">
+        Automatic mode can reuse a recent answer for the same visitor, exact
+        question and published sources. Conversation history and personal
+        preferences are never cached. Publish changes to apply this setting.
+      </p>
       <div className="button-row">
         <button disabled={job.busy || !dirty} onClick={save}>
           Save draft

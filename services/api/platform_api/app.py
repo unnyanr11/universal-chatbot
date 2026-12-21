@@ -67,6 +67,9 @@ def create_app(database_url=None, provider=None):
     engine, sessions = connect(database_url or environment_database_url())
     app.state.engine = engine
     app.state.sessions = sessions
+    from .answer_cache import AnswerCache
+
+    app.state.answer_cache = None if control_plane_only() else AnswerCache()
     app.state.inference_gate = asyncio.Semaphore(1)
     app.state.provider = (
         None

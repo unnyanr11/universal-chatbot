@@ -160,6 +160,7 @@ def test_fresh_control_plane_bootstrap_has_no_starter_document_or_model(tmp_path
         assert not db.scalar(select(Document.id))
     app = create_app(url)
     assert app.state.provider is None
+    assert app.state.answer_cache is None
     app.state.engine.dispose()
     engine.dispose()
 

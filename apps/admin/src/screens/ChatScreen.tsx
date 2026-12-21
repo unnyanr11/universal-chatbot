@@ -100,7 +100,9 @@ export function ChatScreen({ studio }: { studio: StudioState }) {
                           ? "AI TEXT · PROVISIONAL"
                           : m.mode === "extractive"
                             ? "SOURCE PASSAGES"
-                            : "ASSISTANT · CHECK SOURCES"}
+                            : m.mode === "cached"
+                              ? "REUSED AI ANSWER · CHECK SOURCES"
+                              : "ASSISTANT · CHECK SOURCES"}
               </small>
               <p>{m.text}</p>
               {m.action && (

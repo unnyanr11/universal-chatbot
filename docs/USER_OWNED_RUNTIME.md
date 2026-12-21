@@ -56,3 +56,7 @@ The portal does not require model-provider credentials. Existing credentials and
 On a user-owned server, source-only setup skips generation and embeddings. A cloud model can be combined with lexical retrieval via `--no-local-embeddings`, eliminating the need to start an Ollama container. Choose `--enable-local-embeddings` when local semantic search is desired. The installer starts the model service only when a local model or embedding model is selected and stores the source-only and embedding choices for reruns. It stops Ollama when not needed; existing model volumes are preserved. A runtime with Ollama stopped cannot serve local models until the service is explicitly enabled again.
 
 These setup options control compute, not provider pricing, and do not guarantee a free deployment.
+
+### Repeated AI answers
+
+Published assistants default to exact, same-user automatic answer reuse. The user-owned runtime holds a bounded in-memory index of saved message IDs for up to ten minutes. It has no separate cache service or central database writes. Owners may switch reuse off in assistant configuration and publish that change. New conversations still save their own messages; deleted originals, changed publications and source redaction invalidate reuse.

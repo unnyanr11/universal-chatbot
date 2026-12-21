@@ -49,6 +49,7 @@ class Configuration(BaseModel):
     description: str = Field(default="", max_length=1000)
     color: str = Field(default="#1e5548", pattern=r"^#[0-9a-fA-F]{6}$")
     tone: str = Field(default="friendly", pattern="^(friendly|formal|concise)$")
+    reuse_answers: bool = True
     font_family: str = Field(default="system-ui", pattern="^(system-ui|arial|georgia|verdana)$")
     timezone: str = "Asia/Kolkata"
     languages: list[str] = Field(default_factory=lambda: ["en"], min_length=1, max_length=10)

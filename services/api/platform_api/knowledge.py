@@ -660,6 +660,11 @@ async def chat(
             f"[{i}] {item['text']}" for i, item in enumerate(evidence, 1)
         )
     selected_mode = body.mode
+    cache_key = cached_message_id = None
+    published_number = 0
+    settings_revision = 0
+    cache = request.app.state.answer_cache
+    cache_candidate = False
     if body.mode == "auto":
         selected_mode = "extractive"
 
@@ -699,6 +704,8 @@ async def chat(
                 )
             )
             if published:
+                published_number = published.number
+                settings_revision = settings.revision
                 config = json.loads(published.configuration)["configuration"]
         preferences = list(
             db.scalars(
@@ -760,10 +767,41 @@ async def chat(
                     mode=selected_mode,
                 )
             assistant_id = scope[0].id
-            db.rollback()
-            reserve(request.app.state.sessions, assistant_id)
-            async with asyncio.timeout(65):
-                generated = await provider.complete(prompt)
+            # Reuse only published, context-free automatic answers from this
+            # same user. Never share across visitors or bypass explicit AI mode.
+            cached = None
+            if (
+                cache is not None
+                and body.mode == "auto"
+                and published_number
+                and not history
+                and not preferences
+                and config.get("reuse_answers", True)
+            ):
+                cache_key = cache.key(
+                    db,
+                    assistant_id,
+                    authenticated_user_id,
+                    (published_number, settings_revision),
+                    evidence,
+                    provider,
+                    prompt,
+                )
+                cached = cache.lookup(
+                    db,
+                    cache_key,
+                    assistant_id,
+                    authenticated_user_id,
+                    [item["chunk_id"] for item in evidence],
+                )
+            if cached is not None:
+                cached_message_id = cached.id
+                generated = cached.text
+            else:
+                db.rollback()
+                reserve(request.app.state.sessions, assistant_id)
+                async with asyncio.timeout(65):
+                    generated = await provider.complete(prompt)
         except (ProviderUnavailable, TimeoutError) as exc:
             db.rollback()
             if body.mode != "auto":
@@ -778,6 +816,10 @@ async def chat(
             numbers = [int(n) for n in re.findall(r"\[(\d+)\]", generated)]
             if numbers and all(1 <= n <= len(evidence) for n in numbers):
                 answer = generated
+                if cached_message_id:
+                    selected_mode = "cached"
+                else:
+                    cache_candidate = cache_key is not None
             elif body.mode == "auto":
                 selected_mode = "extractive"
             else:
@@ -802,9 +844,45 @@ async def chat(
     )
     if handoff:
         answer, evidence = "Automated replies paused for human support.", []
-    active = citations(db, [e["chunk_id"] for e in evidence], scope[0].id)
+    evidence_ids = [e["chunk_id"] for e in evidence]
+    active = citations(db, evidence_ids, scope[0].id)
+    if cache_key is not None and not handoff:
+        from .answer_cache import saved_answer
+
+        current_settings = db.get(AssistantSettings, scope[0].id)
+        # Never return a cached answer from a superseded publication or a
+        # deleted/redacted conversation, including a change during inference.
+        reference = (
+            saved_answer(db, cached_message_id, scope[0].id, authenticated_user_id, evidence_ids)
+            if cached_message_id
+            else None
+        )
+        if (
+            not current_settings
+            or current_settings.published_version != published_number
+            or current_settings.revision != settings_revision
+            or (cached_message_id and (reference is None or reference.text != answer))
+            or any(
+                current["text"] != original["text"] or current["title"] != original["title"]
+                for current, original in zip(active, evidence, strict=False)
+            )
+        ):
+            answer, active, selected_mode = (
+                "The sources or saved answer changed. Please ask again.",
+                [],
+                "extractive",
+            )
+            cache_candidate = False
+            if cached_message_id:
+                cache.discard(cache_key, cached_message_id)
     if len(active) != len(evidence):
         answer, active = "The sources changed. Please ask again.", []
+        cache_candidate = False
+        if selected_mode == "cached":
+            selected_mode = "extractive"
+    if handoff:
+        cache_candidate = False
+        selected_mode = "handoff"
     db.add(Message(conversation_id=conversation_id, role="user", text=body.text))
     answer_record = Message(
         conversation_id=conversation_id,
@@ -816,6 +894,8 @@ async def chat(
     db.flush()
     answer_id = answer_record.id
     db.commit()
+    if cache_candidate and cache_key is not None:
+        cache.remember(cache_key, answer_id)
     payload = {
         "message_id": answer_id,
         "conversation_id": conversation_id,

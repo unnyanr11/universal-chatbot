@@ -46,6 +46,13 @@ Public workspaces now default to external runtimes. The shared application retai
 - This is an attempt cap, not token metering or a hard monetary budget. Embeddings, indexing, privileged deployment diagnostics and other applications using the same provider key are outside it. Provider-side spending caps are still recommended.
 - The central control plane and external-only workspaces cannot access these workload endpoints or spend from these counters. The schema upgrade creates the table but no usage records for those workspaces.
 
+## Sixth increment: safe answer reuse
+
+- Published assistants can reuse recent automatic-mode AI answers for the same user and exact prompt, identical ordered evidence, publication version and operational provider configuration. Only first-turn questions without stored preferences qualify; private previews, draft-only assistants, explicit AI streaming, actions, source-only and FAQ responses bypass it.
+- The runtime uses a thread-safe, process-local 1,024-entry LRU index with a ten-minute non-sliding TTL. Keys are keyed hashes; values are message IDs, not prompts, credentials or answer text. The original saved message remains the source of truth. Each hit checks ownership, citation IDs, negative feedback and the current session/source/publication state, so erasing that original answer, redacting a source or republishing prevents reuse. No additional database tables, cache service or scheduled task are needed.
+- Cache hits skip generation admission and provider requests. They still perform retrieval and normal conversation persistence and remain subject to widget message limits. The owner can disable reuse in assistant settings and publish the change. The default is enabled for published versions, including older versions that lack the field.
+- This is conservative exact-match reuse, not semantic similarity caching, cross-visitor sharing, factual entailment validation or distributed request coalescing. Workers and restarts do not share caches; deployment diagnostics and embeddings are unaffected.
+
 ## Remaining roadmap
 
 - Actual semantic/pgvector or ANN indexing, database-native PostgreSQL FTS, cross-encoder reranking and broader multilingual/hallucination evaluation. The portable keyword index is implemented; PostgreSQL production benchmarking remains.
