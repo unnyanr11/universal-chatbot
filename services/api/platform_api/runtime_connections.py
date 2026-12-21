@@ -1,15 +1,17 @@
 """Small runtime directory; links are never fetched or proxied by the platform."""
 
+import json
 from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from .context import database, project_scope
-from .database import Assistant, Document, RuntimeConnection
+from .context import database, identity, project_scope, require_writer
+from .database import Assistant, AssistantSettings, Document, PublicWorkspace, RuntimeConnection
+from .management import Configuration, audit, settings_record
 from .runtime_policy import external_workspace
 
 router = APIRouter(prefix="/v1/projects/{project_id}/runtime")
@@ -138,3 +140,65 @@ def delete_legacy_source(document_id: str, scope=Depends(project_scope), db=Depe
     from .knowledge import remove_document
 
     remove_document(document_id, (assistant, scope[1]), db)
+
+
+@router.get("/legacy-profiles")
+def legacy_profiles(scope=Depends(project_scope), db=Depends(database)):
+    owner(scope)
+    rows = db.execute(
+        select(Assistant.id, Assistant.name)
+        .where(Assistant.project_id == scope[0].id)
+        .order_by(Assistant.name, Assistant.id)
+        .limit(100)
+    )
+    return {"items": [{"id": id_, "name": name} for id_, name in rows]}
+
+
+@router.get("/legacy-profiles/{assistant_id}")
+def legacy_profile(assistant_id: str, scope=Depends(project_scope), db=Depends(database)):
+    owner(scope)
+    assistant = db.scalar(
+        select(Assistant).where(Assistant.id == assistant_id, Assistant.project_id == scope[0].id)
+    )
+    if not assistant:
+        raise HTTPException(404, "ASSISTANT_NOT_FOUND")
+    # Only the vetted configuration fields are portable. Never export keys,
+    # identities, conversations, document contents, or website authorizations.
+    return Configuration.model_validate(
+        {**settings_record(db, assistant)["configuration"], "allowed_domains": []}
+    ).model_dump()
+
+
+@router.post("/import-profile", status_code=201)
+def import_profile(
+    body: Configuration,
+    scope=Depends(project_scope),
+    session=Depends(identity),
+    db=Depends(database),
+):
+    require_writer(scope)
+    project = scope[0]
+    if (
+        db.get(PublicWorkspace, project.organization_id, with_for_update=True)
+        and db.scalar(
+            select(func.count()).select_from(Assistant).where(Assistant.project_id == project.id)
+        )
+        >= 10
+    ):
+        raise HTTPException(409, "ASSISTANT_LIMIT_REACHED")
+    config = body.model_dump()
+    config["allowed_domains"] = []
+    assistant = Assistant(
+        project_id=project.id, name=body.name, welcome_message=body.welcome_message
+    )
+    db.add(assistant)
+    db.flush()
+    db.add(AssistantSettings(assistant_id=assistant.id, configuration=json.dumps(config)))
+    audit(db, project.id, session.user_id, "portable_profile_imported", assistant.id)
+    db.commit()
+    return {
+        "id": assistant.id,
+        "name": assistant.name,
+        "status": assistant.status,
+        "welcome_message": assistant.welcome_message,
+    }

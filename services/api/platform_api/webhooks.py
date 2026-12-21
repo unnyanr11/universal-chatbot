@@ -140,6 +140,10 @@ def disable(
 
 
 def deliver_once(sessions):
+    from .runtime_policy import control_plane_only
+
+    if control_plane_only():
+        return False
     from .runtime_policy import managed_projects
 
     managed_endpoints = select(WebhookEndpoint.id).where(

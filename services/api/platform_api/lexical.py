@@ -38,6 +38,10 @@ def index_chunks(db, chunks):
 
 
 def backfill_once(sessions):
+    from .runtime_policy import control_plane_only
+
+    if control_plane_only():
+        return False
     with sessions.begin() as db:
         chunks = list(
             db.scalars(

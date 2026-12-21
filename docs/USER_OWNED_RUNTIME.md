@@ -16,7 +16,7 @@ The central browser never forwards its platform bearer token, passwords, provide
 
 ## Set up a runtime
 
-1. Install the repository on the user's own machine or server using the documented Docker/Compose setup wizard. For internet-facing installations use the user's chosen domain and HTTPS, with their own database and AI provider. No hosted database password or provider key from the operator is needed. The self-hosted local/bootstrap workspace retains access to the complete visual builder.
+1. Open **Your infrastructure → Set up your own runtime** in the public portal. Choose private/local or internet-facing hosting, the operating system, and source-only, local AI, or a cloud provider. The browser generates copyable setup commands; no infrastructure is provisioned by the portal. Install the repository on the user's own machine or server using the documented Docker/Compose setup wizard. For internet-facing installations use the user's chosen domain and HTTPS, with their own database and AI provider. No hosted database password or provider key from the operator is needed. The self-hosted local/bootstrap workspace retains access to the complete visual builder.
 2. Create an owner account on the separate installation. No cross-installation single sign-on or automatic deployment is implemented.
 3. Open the shared platform portal, select the public workspace, and save the runtime origin (for example, `https://chat.example.com`).
 4. Follow **Open your chatbot studio**, sign in on that server, create the assistant and add approved knowledge. Publish from that server and install its generated widget code on the user's website.
@@ -25,7 +25,7 @@ Heavy requests travel directly to the user's runtime. Their visitors do not need
 
 ## Existing managed public workspaces
 
-This is a deliberate change in the default hosting model. Central chat/widget/worker operations for public workspaces are denied, including old guest and preview sessions; publish new widgets on the independent runtime. Documents and old data are not automatically migrated or deleted. Owners can list/download each previously stored document through the migration panel, import it into their own runtime, verify the new assistant, then explicitly delete old copies. Source deletion redacts dependent answers in the old workspace. Retained data and database backups continue to consume storage until handled through the appropriate retention procedures. The portal also supports user-scoped existing-activity export/erasure; this does not export every shared business record or reconstruct an assistant automatically.
+This is a deliberate change in the default hosting model. Central chat/widget/worker operations for public workspaces are denied, including old guest and preview sessions; publish new widgets on the independent runtime. Documents and old data are not automatically migrated or deleted. Owners can export each saved assistant profile from the migration panel and then use **New chatbot → Import assistant profile** on their own runtime. The imported assistant is a new private draft containing the validated appearance and behavior configuration. Provider secrets, source documents, conversations, previous publishing state, and allowed website domains are excluded. Owners can list/download each previously stored document through the migration panel, import it into their own runtime, verify the new assistant, then explicitly delete old copies. Source deletion redacts dependent answers in the old workspace. Retained data and database backups continue to consume storage until handled through the appropriate retention procedures. The portal also supports user-scoped existing-activity export/erasure; this does not export every shared business record or reconstruct an assistant automatically.
 
 ## Operator rollout
 
@@ -36,3 +36,23 @@ This is a deliberate change in the default hosting model. Central chat/widget/wo
 - Review existing trusted workspace membership, sign-up abuse limits, backup policy and old stored data. The central application still uses database and network resources for accounts, admin requests, allowed downloads, login rate limits and operating trusted workspaces. This design reduces the hosted workload; it does not guarantee a zero bill or prevent all malicious request traffic.
 
 A runtime URL is a bookmark, not proof of ownership or a managed connection. Do not paste secrets, query tokens or credentials into it. No database connection string, AI credential, or live server access is required by the central portal.
+
+## Completely lightweight operator portal (optional)
+
+Set `PLATFORM_MODE=control-plane` on the shared API and its worker if you want **every** workspace, even trusted operator workspaces, to use independent runtimes. The normal default is `PLATFORM_MODE=runtime`, which preserves trusted local execution and still blocks public hosted workloads unless deliberately enabled. Unknown mode values cause startup failure rather than falling back to shared execution.
+
+For the Docker installer, run this from the repository on the operator's own portal server:
+
+```sh
+python3 scripts/setup.py --deployment-mode control-plane --domain chat.example.com --no-browser
+```
+
+Use your actual domain and DNS, or replace the domain option with `--local` for a private trial. This starts the database, API and maintenance worker, not Ollama. The fresh initial owner has no assistant, starter guide or indexing job. Readiness verifies only database, account and UI. Existing assistants and queues remain in storage and cannot execute in this mode, even with `PUBLIC_WORKSPACE_RUNTIME=managed`. The worker runs expiry maintenance about once per minute, with no heavy work polling. Old widget links stop working for all workspaces. Restart every API and worker using the same setting; a previously running older process can still have in-flight work.
+
+The portal does not require model-provider credentials. Existing credentials and source records are not deleted automatically. Set `PLATFORM_MODE=runtime` on a separate user-owned instance, or rerun the installer with `--deployment-mode runtime` to re-enable trusted local execution deliberately. The user-facing wizard always generates runtime commands, never the central-only mode.
+
+## Reduced model-service footprint
+
+On a user-owned server, source-only setup skips generation and embeddings. A cloud model can be combined with lexical retrieval via `--no-local-embeddings`, eliminating the need to start an Ollama container. Choose `--enable-local-embeddings` when local semantic search is desired. The installer starts the model service only when a local model or embedding model is selected and stores the source-only and embedding choices for reruns. It stops Ollama when not needed; existing model volumes are preserved. A runtime with Ollama stopped cannot serve local models until the service is explicitly enabled again.
+
+These setup options control compute, not provider pricing, and do not guarantee a free deployment.

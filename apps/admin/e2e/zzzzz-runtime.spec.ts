@@ -18,6 +18,25 @@ test("public workspace connects a user-owned server without calling hosted workl
   await expect(
     page.getByRole("heading", { name: "Your infrastructure" }),
   ).toBeVisible();
+  await expect(
+    page.getByText(
+      "python scripts/setup.py --deployment-mode runtime --local --source-only --no-local-embeddings",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await page.getByLabel("Where will it run?").selectOption("server");
+  await page.getByLabel("Public domain").fill("evil.test;echo test");
+  await expect(
+    page.getByRole("button", { name: "Copy setup command" }),
+  ).toHaveCount(0);
+  await page.getByLabel("Public domain").fill("chat.example.test");
+  await page.getByLabel("Answer engine").selectOption("cloud");
+  await expect(
+    page.getByText(
+      "python3 scripts/setup.py --deployment-mode runtime --domain chat.example.test --no-browser --provider openai --no-local-embeddings",
+      { exact: true },
+    ),
+  ).toBeVisible();
   await page
     .getByLabel("Chatbot server address")
     .fill("https://chat.example.test");

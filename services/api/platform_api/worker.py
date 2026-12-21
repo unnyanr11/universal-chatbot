@@ -27,23 +27,32 @@ from .database import (
     environment_database_url,
 )
 from .inference import ProviderUnavailable, embed_texts
-from .runtime_policy import managed_documents, managed_projects
+from .runtime_policy import control_plane_only, managed_documents, managed_projects
+
+
+def expire_records(db, now):
+    for model in (
+        UserMemory,
+        Invitation,
+        Session,
+        WebsiteReview,
+        IdentityNonce,
+        IntegrationCounter,
+    ):
+        db.execute(delete(model).where(model.expires_at <= now))
 
 
 def run_once(sessions, *, maintenance=True):
     now = int(time.time())
+    if control_plane_only():
+        if maintenance:
+            with sessions.begin() as db:
+                expire_records(db, now)
+        return False
     token = secrets.token_hex(16)
     with sessions.begin() as db:
         if maintenance:
-            for model in (
-                UserMemory,
-                Invitation,
-                Session,
-                WebsiteReview,
-                IdentityNonce,
-                IntegrationCounter,
-            ):
-                db.execute(delete(model).where(model.expires_at <= now))
+            expire_records(db, now)
             exhausted = list(
                 db.scalars(
                     select(Job).where(
@@ -216,6 +225,10 @@ def main():
         maintenance_due = 0.0
         idle_seconds = 1
         while True:
+            if control_plane_only():
+                run_once(sessions)
+                time.sleep(60)
+                continue
             from .webhooks import deliver_once
 
             maintenance = time.monotonic() >= maintenance_due

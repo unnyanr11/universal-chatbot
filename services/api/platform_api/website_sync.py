@@ -151,6 +151,10 @@ def approve(watch_id: str, body: Approval, scope=Depends(assistant_scope), db=De
 
 def check_once(sessions):
     """Claim one due watch and release the DB before DNS/HTTPS work."""
+    from .runtime_policy import control_plane_only
+
+    if control_plane_only():
+        return False
     now = int(time.time())
     token = secrets.token_hex(16)
     with sessions.begin() as db:

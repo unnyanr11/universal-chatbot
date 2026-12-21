@@ -75,6 +75,10 @@ def initialize(sessions, owner):
         project = Project(organization_id=org.id, name=owner.name + " workspace")
         db.add(project)
         db.flush()
+        from .runtime_policy import control_plane_only
+
+        if control_plane_only():
+            return {"created": True, "document_id": None}
         assistant = Assistant(
             project_id=project.id,
             name="My assistant",

@@ -3,6 +3,7 @@ import { client } from "../model";
 import { type StudioState } from "../useStudio";
 import { downloadJson, useResource } from "../features/shared";
 import { Team } from "../features/Team";
+import { RuntimeSetup } from "../features/RuntimeSetup";
 
 type Runtime = { url: string; required: boolean };
 type LegacySource = {
@@ -33,6 +34,10 @@ export function RuntimeScreen({ studio }: { studio: StudioState }) {
   );
   const [url, setUrl] = useState("");
   const [showSources, setShowSources] = useState(false);
+  const [showProfiles, setShowProfiles] = useState(false);
+  const profiles = useResource<{ items: { id: string; name: string }[] }>(
+    showProfiles ? root + "/runtime/legacy-profiles" : "",
+  );
   const [showTeam, setShowTeam] = useState(false);
   const [sourcesVersion, setSourcesVersion] = useState(0);
   const sources = useResource<{ items: LegacySource[] }>(
@@ -85,6 +90,7 @@ export function RuntimeScreen({ studio }: { studio: StudioState }) {
             Workspace
             <select
               aria-label="Project"
+              disabled={busy}
               value={project}
               onChange={(e) =>
                 e.target.value === "__new__"
@@ -145,6 +151,7 @@ export function RuntimeScreen({ studio }: { studio: StudioState }) {
             builder, document processing, conversations and widgets run there.
             This account keeps only your workspace and server link.
           </p>
+          <RuntimeSetup />
           <ol>
             <li>
               <a
@@ -214,7 +221,50 @@ export function RuntimeScreen({ studio }: { studio: StudioState }) {
         </section>
         {admin && (
           <section className="panel">
-            <h2>Previously uploaded knowledge</h2>
+            <h2>Move your previous chatbot</h2>
+            <p>
+              Export a saved assistant profile, then choose Import assistant
+              profile in your own studio. Website authorizations, credentials
+              and documents are not included in the profile.
+            </p>
+            <button
+              disabled={busy}
+              onClick={() => setShowProfiles(!showProfiles)}
+            >
+              {showProfiles
+                ? "Hide assistant profiles"
+                : "Show assistant profiles"}
+            </button>
+            {profiles.error && <p className="error">{profiles.error}</p>}
+            {showProfiles && profiles.data?.items.length === 0 && (
+              <p>No previously configured assistants.</p>
+            )}
+            {showProfiles &&
+              profiles.data?.items.map((profile) => (
+                <article className="tool-row" key={profile.id}>
+                  <div className="grow">
+                    <strong>{profile.name}</strong>
+                  </div>
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      void action(async () => {
+                        downloadJson(
+                          "assistant-configuration.json",
+                          await client.request(
+                            root +
+                              "/runtime/legacy-profiles/" +
+                              encodeURIComponent(profile.id),
+                          ),
+                        );
+                      })
+                    }
+                  >
+                    Export profile
+                  </button>
+                </article>
+              ))}
+            <h3>Previously uploaded knowledge</h3>
             <p>
               Download existing sources to import into your own studio. After
               verifying the import, you can remove the old copies. Nothing is

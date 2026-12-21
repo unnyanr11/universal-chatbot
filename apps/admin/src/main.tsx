@@ -30,6 +30,10 @@ function App() {
   const [assistantName, setAssistantName] = React.useState("");
   const [createOpen, setCreateOpen] = React.useState(false);
   const [copyAppearance, setCopyAppearance] = React.useState(false);
+  const [profile, setProfile] = React.useState<{
+    file: File;
+    project: string;
+  } | null>(null);
   const {
     token,
     setToken,
@@ -72,6 +76,7 @@ function App() {
             <span className="eyebrow">WORKSPACE</span>
             <select
               aria-label="Project"
+              disabled={studio.busy}
               value={project}
               onChange={(e) =>
                 e.target.value === "__new__"
@@ -222,6 +227,7 @@ function App() {
                 onClick={() => {
                   setCreateOpen(true);
                   setCopyAppearance(false);
+                  setProfile(null);
                   setAssistantName("");
                   setTab("Builder");
                 }}
@@ -272,6 +278,55 @@ function App() {
                 Give it a name your customers will recognise. You can change
                 this later.
               </p>
+              <details>
+                <summary>Import assistant profile</summary>
+                <p className="muted">
+                  Create a private draft from a downloaded configuration file.
+                  No documents, AI keys or publishing permissions are imported.
+                </p>
+                <label>
+                  Assistant profile (.json)
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    disabled={studio.busy}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      setProfile(file ? { file, project } : null);
+                    }}
+                  />
+                </label>
+                <button
+                  disabled={
+                    studio.busy || !profile || profile.project !== project
+                  }
+                  onClick={() => {
+                    if (!profile || profile.project !== project) return;
+                    void action(async () => {
+                      if (profile.file.size > 50000)
+                        throw new Error("Configuration exceeds 50 KB");
+                      const imported = await client.request<Assistant>(
+                        api("/runtime/import-profile"),
+                        {
+                          method: "POST",
+                          body: JSON.stringify(
+                            JSON.parse(await profile.file.text()),
+                          ),
+                        },
+                      );
+                      setAssistants((all) => [...all, imported]);
+                      setAssistant(imported.id);
+                      setCreateOpen(false);
+                      setProfile(null);
+                      studio.setNotice(
+                        "Profile imported as a private draft. Upload sources and review publishing settings.",
+                      );
+                    });
+                  }}
+                >
+                  Import private draft
+                </button>
+              </details>
               <form
                 onSubmit={(event) => {
                   event.preventDefault();

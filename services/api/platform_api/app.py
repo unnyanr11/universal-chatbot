@@ -32,7 +32,7 @@ from .database import (
     environment_database_url,
 )
 from .inference import ProviderUnavailable
-from .runtime_policy import external_only, public_account_policy
+from .runtime_policy import control_plane_only, external_only, public_account_policy
 
 passwords = PasswordHash.recommended()
 dummy_hash = passwords.hash(secrets.token_urlsafe(32))
@@ -68,7 +68,11 @@ def create_app(database_url=None, provider=None):
     app.state.engine = engine
     app.state.sessions = sessions
     app.state.inference_gate = asyncio.Semaphore(1)
-    app.state.provider = provider or environment_provider(app.state.inference_gate)
+    app.state.provider = (
+        None
+        if control_plane_only()
+        else (provider or environment_provider(app.state.inference_gate))
+    )
 
     @app.exception_handler(OperationalError)
     async def database_unavailable(request, exc):
@@ -202,7 +206,8 @@ def create_app(database_url=None, provider=None):
                     "environment": p.environment,
                     "organization_id": p.organization_id,
                     "role": role,
-                    "runtime_required": bool(public_org and external_only()),
+                    "runtime_required": control_plane_only()
+                    or bool(public_org and external_only()),
                 }
                 for p, role, public_org in rows
             ]
@@ -283,6 +288,8 @@ def create_app(database_url=None, provider=None):
 
     @app.get("/v1/provider")
     async def provider_status(session=Depends(identity), db=Depends(database)):
+        if control_plane_only():
+            raise HTTPException(403, "USER_RUNTIME_REQUIRED")
         if public_account_policy(db, session.user_id):
             raise HTTPException(403, "OWN_AI_KEY_REQUIRED")
         return await app.state.provider.check()

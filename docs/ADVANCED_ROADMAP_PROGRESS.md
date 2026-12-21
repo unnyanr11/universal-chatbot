@@ -32,6 +32,13 @@ Run python -m platform_api.migrate (schema 13) with the deployment's database cr
 
 Public workspaces now default to external runtimes. The shared application retains workspace/account metadata and an unverified user-supplied server address, but denies public workload operations and guest sessions. Queued work for public tenants is not claimed by the worker. Existing sources remain available for explicit administrative download/removal. Users install the full Studio on their own servers and publish from that origin; the shared platform neither proxies nor forwards credentials. See [USER_OWNED_RUNTIME.md](USER_OWNED_RUNTIME.md).
 
+## Fourth increment: guided deployment and portable assistant profiles
+
+- Public portal generates safe, copyable setup commands for local or public server installations, selected operating system, source-only/local/cloud AI, and optional local embeddings. No passwords, API keys or hosting provisioning are handled by the portal.
+- Portable profiles export only validated appearance/behavior settings from a saved assistant. Import on a runtime creates a new private draft with no allowed website domains, keys, document contents, published version or conversation data.
+- Optional `PLATFORM_MODE=control-plane` makes all workspaces external-only, prevents model initialization and starter document creation on fresh bootstrap, and limits the worker to once-per-minute expiry maintenance rather than polling heavy queues. Default runtime behavior remains unchanged for trusted workspaces. Set the same value on the API and worker.
+- Installer persists model-free and lexical-only choices across reruns, does not start Ollama unless local generation or embedding models are configured, and preserves existing model storage when stopping it. Docker end-to-end execution requires a real Docker host.
+
 ## Remaining roadmap
 
 - Actual semantic/pgvector or ANN indexing, database-native PostgreSQL FTS, cross-encoder reranking and broader multilingual/hallucination evaluation. The portable keyword index is implemented; PostgreSQL production benchmarking remains.

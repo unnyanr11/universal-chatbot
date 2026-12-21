@@ -210,12 +210,41 @@ def wait_public(url):
         time.sleep(3)
 
 
+def deployment_services(values):
+    services = ["db", "api", "worker"]
+    if values.get("PLATFORM_MODE", "runtime") == "runtime" and (
+        values.get("OLLAMA_MODEL") or values.get("OLLAMA_EMBED_MODEL")
+    ):
+        services.append("ollama")
+    return services
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    location = parser.add_mutually_exclusive_group()
+    location.add_argument(
         "--domain", help="Public domain; requires DNS pointing to this server and ports 80/443 open"
     )
+    location.add_argument(
+        "--local", action="store_true", help="Run on localhost without a public domain"
+    )
     parser.add_argument("--port", type=int, help="Local application port, default 8000")
+    parser.add_argument(
+        "--deployment-mode",
+        choices=["runtime", "control-plane"],
+        help="Enable full chatbot runtime or lightweight account portal only",
+    )
+    embeddings = parser.add_mutually_exclusive_group()
+    embeddings.add_argument(
+        "--no-local-embeddings",
+        action="store_true",
+        help="Use lexical retrieval instead of downloading local embedding models",
+    )
+    embeddings.add_argument(
+        "--enable-local-embeddings",
+        action="store_true",
+        help="Re-enable local embedding models after a previous lexical-only setup",
+    )
     parser.add_argument(
         "--source-only",
         action="store_true",
@@ -249,38 +278,55 @@ def main():
     run(["docker", "info"], capture=True)
     path = ROOT / ".env"
     existing = read_config(path)
-    domain = args.domain
+    mode = args.deployment_mode or existing.get("PLATFORM_MODE", "runtime")
+    if mode not in {"runtime", "control-plane"}:
+        raise SetupError("PLATFORM_MODE must be runtime or control-plane")
+    source_only = args.source_only or (existing.get("SOURCE_ONLY") == "1" and not args.provider)
+    disable_embeddings = args.no_local_embeddings or (
+        existing.get("LOCAL_EMBEDDINGS_DISABLED") == "1" and not args.enable_local_embeddings
+    )
+    domain = "" if args.local else args.domain
     if domain is None and "APP_DOMAIN" not in existing:
         domain = input("Public domain (blank for localhost): ").strip()
-    values = configure(existing, domain=domain, port=args.port, source_only=args.source_only)
-    selected = args.provider or existing.get("AI_PROVIDER")
-    if args.source_only:
-        selected = "ollama"
-    if selected is None:
-        selected = (
-            input(
-                "AI provider [ollama / openai / gemini / claude / kimi / nvidia / deepseek / custom] (ollama): "
+    values = configure(existing, domain=domain, port=args.port, source_only=source_only)
+    values["PLATFORM_MODE"] = mode
+    values["SOURCE_ONLY"] = "1" if source_only else "0"
+    values["LOCAL_EMBEDDINGS_DISABLED"] = "1" if disable_embeddings else "0"
+    if disable_embeddings:
+        values["OLLAMA_EMBED_MODEL"] = ""
+    if mode == "runtime":
+        selected = args.provider or existing.get("AI_PROVIDER")
+        if source_only:
+            selected = "ollama"
+        if selected is None:
+            selected = (
+                input(
+                    "AI provider [ollama / openai / gemini / claude / kimi / nvidia / deepseek / custom] (ollama): "
+                )
+                .strip()
+                .lower()
+                or "ollama"
             )
-            .strip()
-            .lower()
-            or "ollama"
+        model, api_key, base_url = args.model, None, args.base_url
+        if selected != "ollama":
+            print(
+                "This provider receives questions and relevant source/context text. Completion checks may be billed by your provider."
+            )
+            if not model and (
+                selected != existing.get("AI_PROVIDER") or not existing.get("AI_MODEL")
+            ):
+                model = input("Exact model ID from your provider account: ").strip()
+            if args.api_key_stdin:
+                api_key = sys.stdin.readline().rstrip("\r\n")
+            elif selected != existing.get("AI_PROVIDER") or not existing.get("AI_API_KEY"):
+                api_key = getpass.getpass("Provider API key (hidden): ")
+            if selected == "custom" and not base_url and not existing.get("AI_BASE_URL"):
+                base_url = input("Approved custom API base URL: ").strip()
+        values = configure_ai(
+            values, provider=selected, model=model, api_key=api_key, base_url=base_url
         )
-    model, api_key, base_url = args.model, None, args.base_url
-    if selected != "ollama":
-        print(
-            "This provider receives questions and relevant source/context text. Completion checks may be billed by your provider."
-        )
-        if not model and (selected != existing.get("AI_PROVIDER") or not existing.get("AI_MODEL")):
-            model = input("Exact model ID from your provider account: ").strip()
-        if args.api_key_stdin:
-            api_key = sys.stdin.readline().rstrip("\r\n")
-        elif selected != existing.get("AI_PROVIDER") or not existing.get("AI_API_KEY"):
-            api_key = getpass.getpass("Provider API key (hidden): ")
-        if selected == "custom" and not base_url and not existing.get("AI_BASE_URL"):
-            base_url = input("Approved custom API base URL: ").strip()
-    values = configure_ai(
-        values, provider=selected, model=model, api_key=api_key, base_url=base_url
-    )
+    else:
+        print("Account portal only: no AI or embedding model will be started.")
     write_config(path, values)
     env = {**os.environ, **values}
     command = ["docker", "compose", "--env-file", str(path), "-f", "compose.yaml"]
@@ -294,11 +340,12 @@ def main():
         return run(command + list(parts), capture=capture, data=data, env=env)
 
     # Start the private stack first. Public routing is enabled after account/readiness checks.
-    compose(
-        "up", "--build", "-d", "--wait", "--wait-timeout", "180", "db", "ollama", "api", "worker"
-    )
+    services = deployment_services(values)
+    if "ollama" not in services:
+        compose("stop", "ollama")
+    compose("up", "--build", "-d", "--wait", "--wait-timeout", "180", *services)
     for key in ("OLLAMA_MODEL", "OLLAMA_EMBED_MODEL"):
-        if values[key]:
+        if "ollama" in services and values[key]:
             print("Preparing model:", values[key])
             compose("exec", "-T", "ollama", "ollama", "pull", values[key])
     status = json.loads(
@@ -345,9 +392,12 @@ def main():
     else:
         url = "http://localhost:" + values["APP_PORT"]
     print("Setup complete. Sign in at " + url)
-    print(
-        "Ask: How do I upload my business documents? Then replace the starter guide with your information."
-    )
+    if mode == "runtime":
+        print(
+            "Ask: How do I upload my business documents? Then replace the starter guide with your information."
+        )
+    else:
+        print("Connect public workspaces to their independently deployed chatbot studios.")
     if not args.no_browser:
         webbrowser.open(url)
 

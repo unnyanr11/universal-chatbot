@@ -172,4 +172,4 @@ To let visitors register and build their own chatbots, follow [Public signup set
 
 Open **Builder** in Studio to design, add knowledge, privately test, publish and share an assistant through one visual workflow. Read the [no-code builder guide](docs/NO_CODE_BUILDER.md). Existing advanced management screens remain available.
 
-For the advanced knowledge, optional OCR, Excel, evaluation and workflow-map increment, see the [roadmap progress and deployment notes](docs/ADVANCED_ROADMAP_PROGRESS.md).
+For the advanced knowledge, optional OCR, Excel, evaluation and workflow-map increment, see the [roadmap progress and deployment notes](docs/ADVANCED_ROADMAP_PROGRESS.md). Public users can generate their own setup commands in the infrastructure portal and import portable assistant profiles into their own runtime. Operators can optionally use `PLATFORM_MODE=control-plane` to disable all hosted chatbot execution; see [user-owned runtime architecture](docs/USER_OWNED_RUNTIME.md).

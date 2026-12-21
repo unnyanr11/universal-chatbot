@@ -1437,3 +1437,18 @@ summary {
 .runtime-portal a {
   overflow-wrap: anywhere;
 }
+.runtime-setup {
+  border: 1px solid var(--border, #d9e0da);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 16px 0;
+}
+.runtime-setup pre {
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #eef2ef;
+  color: #142b21;
+  padding: 12px;
+  border-radius: 8px;
+}

@@ -26,6 +26,13 @@ async def check(document_id=None, base_url="http://api:8000"):
                 response.raise_for_status()
             if "text/html" not in response.headers.get("content-type", ""):
                 raise RuntimeError("Compiled application UI is unavailable")
+        from .runtime_policy import control_plane_only
+
+        if control_plane_only():
+            print(
+                "Control-plane database, owner account and application UI passed; no model or ingestion checks executed."
+            )
+            return
         embedding = os.getenv("OLLAMA_EMBED_MODEL", "")
         base = os.environ["OLLAMA_BASE_URL"]
         provider = environment_provider()
