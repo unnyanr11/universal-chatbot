@@ -38,6 +38,48 @@ test("setup guide links to real configuration and unsaved edits cannot be publis
   await expect(
     page.getByLabel("Upload source", { exact: true }),
   ).toBeAttached();
+  await page.getByLabel("Upload source", { exact: true }).setInputFiles([
+    {
+      name: "setup-hours.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Office opens at nine."),
+    },
+    {
+      name: "setup-services.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Service enquiries are welcome."),
+    },
+  ]);
+  await expect(
+    page.getByText("setup-hours.txt", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("setup-services.txt", { exact: true }),
+  ).toBeVisible();
+  await page.getByText("Write information or FAQs directly").click();
+  await page.getByLabel("Source title").fill("Setup FAQs");
+  await page
+    .getByLabel("Information", { exact: true })
+    .fill("Q: Where is the office?\nA: Cedar Street.");
+  await page.getByRole("button", { name: "Add written source" }).click();
+  await expect(page.getByText("Setup FAQs.txt", { exact: true })).toBeVisible();
+  // The browser suite shares a seeded workspace. Leave it as we found it.
+  for (const title of [
+    "setup-hours.txt",
+    "setup-services.txt",
+    "Setup FAQs.txt",
+  ]) {
+    const row = page.locator(".source-list article").filter({ hasText: title });
+    page.once("dialog", (dialog) => dialog.accept());
+    await row.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(row).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "Integrate", exact: true }).click();
+  await page.getByLabel("Platform", { exact: true }).selectOption("html");
+  await page.getByLabel("Chat button text").fill("Ask our team");
+  await expect(
+    page.locator("pre").filter({ hasText: "widget-loader.js" }),
+  ).toContainText('data-label="Ask our team"');
   await page.getByRole("button", { name: "Setup guide", exact: true }).click();
   await page
     .getByRole("button", { name: "Test assistant", exact: false })

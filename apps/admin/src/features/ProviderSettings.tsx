@@ -97,6 +97,20 @@ export function ProviderSettings({
         then save and test the connection. Your API key stays private on the
         server.
       </p>
+      <ol>
+        <li>
+          Choose the AI service you already use, or skip this step to answer
+          from uploaded sources only.
+        </li>
+        <li>
+          In that service's developer dashboard, create an API key and copy the
+          exact model ID.
+        </li>
+        <li>
+          Paste both below, allow the service to receive the relevant chat
+          context, then save and test.
+        </li>
+      </ol>
       <ErrorNotice error={job.error || saved.error} />
       {!draft.can_manage && (
         <p>

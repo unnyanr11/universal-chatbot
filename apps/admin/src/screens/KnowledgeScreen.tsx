@@ -1,16 +1,14 @@
+import { useState } from "react";
 import { type StudioState } from "../useStudio";
-import { client, localTime, widget, type Assistant } from "../model";
+import { client } from "../model";
 import { type Citation } from "../../../../packages/js-sdk/index";
 export function KnowledgeScreen({ studio }: { studio: StudioState }) {
   const {
     assistant,
-    error,
     setNotice,
     busy,
     docs,
-    service,
     setMessages,
-    source,
     setSource,
     debugQuery,
     setDebugQuery,
@@ -21,6 +19,43 @@ export function KnowledgeScreen({ studio }: { studio: StudioState }) {
     refreshDocs,
   } = studio;
   const { retrieval, setRetrieval } = studio;
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [progress, setProgress] = useState("");
+  async function uploadFiles(files: File[]) {
+    if (!files.length || !assistant || busy) return;
+    await action(async () => {
+      const failures: string[] = [];
+      let accepted = 0;
+      try {
+        for (const [index, file] of files.entries()) {
+          setProgress(
+            `Uploading ${index + 1} of ${files.length}: ${file.name}`,
+          );
+          try {
+            const data = new FormData();
+            data.append("file", file);
+            await client.request(bot("/documents"), {
+              method: "POST",
+              body: data,
+            });
+            accepted++;
+          } catch (failure) {
+            failures.push(
+              `${file.name}: ${failure instanceof Error ? failure.message : "Upload failed"}`,
+            );
+          }
+        }
+        await refreshDocs();
+        setNotice(
+          `${accepted} of ${files.length} sources accepted. Processing continues in the background.`,
+        );
+        if (failures.length) throw new Error(failures.join("\n"));
+      } finally {
+        setProgress("");
+      }
+    });
+  }
   return (
     <>
       <section className="panel">
@@ -38,26 +73,59 @@ export function KnowledgeScreen({ studio }: { studio: StudioState }) {
               disabled={busy || !assistant}
               type="file"
               accept=".txt,.md,.pdf,.csv,.docx"
+              multiple
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                void action(async () => {
-                  const data = new FormData();
-                  data.append("file", file);
-                  await client.request(bot("/documents"), {
-                    method: "POST",
-                    body: data,
-                  });
-                  await refreshDocs();
-                  setNotice(
-                    "Source uploaded. We’re preparing it for answers. It will show Ready when processing finishes.",
-                  );
-                });
+                const files = Array.from(e.target.files ?? []);
                 e.target.value = "";
+                void uploadFiles(files);
               }}
             />
           </label>
         </div>
+        {progress && <p role="status">{progress}</p>}
+        <details>
+          <summary>Write information or FAQs directly</summary>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!title.trim() || !content.trim()) return;
+              void uploadFiles([
+                new File([content], title.trim().slice(0, 120) + ".txt", {
+                  type: "text/plain",
+                }),
+              ]);
+            }}
+          >
+            <label>
+              Source title
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={120}
+                required
+                placeholder="Business hours and FAQs"
+              />
+            </label>
+            <label>
+              Information
+              <textarea
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                maxLength={100000}
+                rows={7}
+                required
+                placeholder={
+                  "Q: When are you open?\nA: Monday to Friday, 9 am to 5 pm."
+                }
+              />
+            </label>
+            <button
+              disabled={busy || !assistant || !title.trim() || !content.trim()}
+            >
+              Add written source
+            </button>
+          </form>
+        </details>
         {docs.length === 0 ? (
           <div className="empty">
             ▤<h3>Your assistant is ready to learn</h3>
@@ -75,6 +143,23 @@ export function KnowledgeScreen({ studio }: { studio: StudioState }) {
                   </small>
                 </div>
                 <span className={"badge " + d.status}>{d.status}</span>
+                {d.status === "failed" && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      void action(async () => {
+                        await client.request(
+                          bot("/documents/" + d.id + "/retry"),
+                          { method: "POST" },
+                        );
+                        await refreshDocs();
+                        setNotice("Source queued for another attempt.");
+                      })
+                    }
+                  >
+                    Retry
+                  </button>
+                )}
                 <button
                   disabled={busy}
                   onClick={() => {
@@ -103,7 +188,7 @@ export function KnowledgeScreen({ studio }: { studio: StudioState }) {
         )}
       </section>
       <section className="panel">
-        <h2>Retrieval debugger</h2>
+        <h2>Test knowledge search</h2>
         <select
           aria-label="Debug retrieval method"
           value={retrieval}

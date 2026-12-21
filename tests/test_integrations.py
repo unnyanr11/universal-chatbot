@@ -397,3 +397,38 @@ def test_revision_eight_migrates_optional_features_disabled(tmp_path):
         assert row[0] and not row[1] and not row[2]
         assert db.execute(text("SELECT MAX(version) FROM schema_version")).scalar() == 10
     engine.dispose()
+
+
+def test_semantic_preview_draft_isolation(setup, monkeypatch):
+    from platform_api.database import Chunk, Embedding
+
+    client, app = setup
+    owner = auth(client)
+    assistant = bot_id(client, owner)
+    root = f"/v1/assistants/{assistant}"
+    published_id = upload_ready(client, app, owner, assistant, "Public opening hours.")
+    publish(client, owner, assistant)
+    enable(client, owner, assistant)
+    draft_id = upload_ready(
+        client, app, owner, assistant, "Confidential draft answer.", "draft.txt"
+    )
+    monkeypatch.setenv("OLLAMA_EMBED_MODEL", "synthetic-test")
+
+    async def embed(*args):
+        return [[1.0, 0.0]]
+
+    monkeypatch.setattr("platform_api.semantic.embed_texts", embed)
+    with app.state.sessions.begin() as db:
+        for chunk in db.scalars(
+            select(Chunk).where(Chunk.document_id.in_([published_id, draft_id]))
+        ):
+            db.add(Embedding(chunk_id=chunk.id, model="synthetic-test", vector="[1.0,0.0]"))
+    public = guest(client, assistant)
+    preview = client.post(root + "/preview", headers=owner).json()
+    private = {"Authorization": "Bearer " + preview["access_token"]}
+    for headers, allowed in [(public, {published_id}), (private, {published_id, draft_id})]:
+        response = client.post(
+            root + "/chat", headers=headers, json={"text": "question", "retrieval": "semantic"}
+        )
+        assert response.status_code == 200, response.text
+        assert {citation["document_id"] for citation in response.json()["citations"]} == allowed

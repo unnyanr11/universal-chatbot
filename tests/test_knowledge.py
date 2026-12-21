@@ -214,3 +214,30 @@ def test_short_follow_up_uses_owned_conversation_context(setup):
     ).json()
     assert "thirty credits" in follow_up["text"] and follow_up["citations"]
     assert follow_up["conversation_id"] == first["conversation_id"]
+
+
+def test_retry_failed_source_and_auto_retrieval_fallback(setup, monkeypatch):
+    client, app = setup
+    owner, other = auth(client), auth(client, "harbor")
+    assistant = bot_id(client, owner)
+    root = f"/v1/assistants/{assistant}"
+    uploaded = client.post(
+        root + "/documents", headers=owner, files={"file": ("empty.txt", b"  ")}
+    ).json()
+    path = root + "/documents/" + uploaded["id"] + "/retry"
+    assert client.post(path, headers=owner).status_code == 409
+    assert run_once(app.state.sessions)
+    assert client.post(path, headers=other).status_code == 404
+    assert client.post(path, headers=owner).status_code == 202
+    assert client.post(path, headers=owner).status_code == 409
+    with app.state.sessions() as db:
+        job = db.scalar(select(Job).where(Job.document_id == uploaded["id"]))
+        assert job.state == "queued" and job.attempts == 0 and not job.lease_token
+    assert run_once(app.state.sessions)
+    upload_ready(client, app, owner, assistant, "Warranty lasts twelve months.")
+    monkeypatch.delenv("OLLAMA_EMBED_MODEL", raising=False)
+    response = client.post(
+        root + "/chat", headers=owner, json={"text": "warranty", "retrieval": "auto"}
+    )
+    assert response.status_code == 200
+    assert "twelve months" in response.json()["text"]

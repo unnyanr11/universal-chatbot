@@ -1,6 +1,12 @@
+import { useResource } from "../features/shared";
 import { type StudioState } from "../useStudio";
 
 export function SetupScreen({ studio }: { studio: StudioState }) {
+  const integration = useResource<{ published: boolean; enabled: boolean }>(
+    studio.assistant ? studio.bot("/integration") : "",
+  );
+  const published = Boolean(integration.data?.published);
+  const live = published && Boolean(integration.data?.enabled);
   const ready = studio.docs.filter(
     (document) => document.status === "ready",
   ).length;
@@ -12,7 +18,7 @@ export function SetupScreen({ studio }: { studio: StudioState }) {
         "Choose your assistant’s name, greeting, colour and suggested questions. Save a draft as you go.",
       destination: "Settings",
       action: "Personalise assistant",
-      status: "Start here",
+      status: aiConfigured ? "AI connected" : "Customise your assistant",
     },
     {
       title: "Add your business information",
@@ -39,17 +45,29 @@ export function SetupScreen({ studio }: { studio: StudioState }) {
         "Review and publish your saved draft in Settings. Then enable guest chat and copy the installation code.",
       destination: "Integrate",
       action: "Set up website chat",
-      status: "Publish when you’re ready",
+      status: live
+        ? "Guest chat enabled"
+        : published
+          ? "Published · enable guest chat"
+          : "Publish when you’re ready",
     },
   ];
   return (
     <>
       <section className="panel setup-intro">
-        <span className="eyebrow">YOUR FIRST ASSISTANT</span>
-        <h2>From your business information to helpful answers.</h2>
+        <span className="eyebrow">SETUP GUIDE</span>
+        <h2>Set up your assistant</h2>
         <p>
           Follow these four steps at your own pace. You can return here anytime.
           Nothing is shared publicly until you publish and enable guest chat.
+        </p>
+        <p role="status">
+          {ready
+            ? `${ready} ready knowledge source${ready === 1 ? "" : "s"}.`
+            : "No ready knowledge sources yet."}{" "}
+          {live
+            ? "Your public chat is enabled."
+            : "Your public chat is not enabled."}
         </p>
         <div className="button-row">
           <button onClick={() => studio.setTab("Settings")}>
@@ -75,7 +93,7 @@ export function SetupScreen({ studio }: { studio: StudioState }) {
                 className={index === 0 ? "primary" : ""}
                 onClick={() => studio.setTab(step.destination)}
               >
-                {step.action} →
+                {step.action}
               </button>
             </div>
           </li>

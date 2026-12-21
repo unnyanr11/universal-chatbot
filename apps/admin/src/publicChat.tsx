@@ -100,7 +100,7 @@ function PublicChat() {
       for await (const event of streamChat(
         client,
         assistant,
-        { text, mode, conversation_id: conversation },
+        { text, mode, retrieval: "auto", conversation_id: conversation },
         controller.current.signal,
       )) {
         if (event.type === "token")
@@ -229,15 +229,17 @@ function PublicChat() {
               />
             </label>
             <div className="button-row">
-              <select
-                aria-label="Answer mode"
-                value={mode}
-                disabled={busy}
-                onChange={(event) => setMode(event.target.value)}
-              >
-                <option value="extractive">Source passages</option>
-                <option value="model">AI answers</option>
-              </select>
+              {info.preview && (
+                <select
+                  aria-label="Answer mode"
+                  value={mode}
+                  disabled={busy}
+                  onChange={(event) => setMode(event.target.value)}
+                >
+                  <option value="extractive">Source passages</option>
+                  <option value="model">AI answers</option>
+                </select>
+              )}
               <button className="primary" disabled={busy || !input.trim()}>
                 Send message
               </button>

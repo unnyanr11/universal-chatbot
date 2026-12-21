@@ -5,11 +5,12 @@ export function useResource<T>(url: string, version = 0) {
     [error, setError] = useState("");
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     setData(undefined);
     setError("");
     if (url)
       client
-        .request<T>(url)
+        .request<T>(url, { signal: controller.signal })
         .then((v) => {
           if (active) setData(v);
         })
@@ -18,6 +19,7 @@ export function useResource<T>(url: string, version = 0) {
         });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [url, version]);
   return { data, error };

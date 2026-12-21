@@ -7,11 +7,12 @@ import os
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from .database import AssistantSettings, AssistantVersion, Chunk, Document, Embedding
+from .database import Chunk, Document, Embedding
 from .inference import ProviderUnavailable, embed_texts
+from .retrieval_scope import visible_documents
 
 
-async def semantic_retrieve(db, assistant_id, query, method, lexical):
+async def semantic_retrieve(db, assistant_id, query, method, lexical, *, preview=False):
     model = os.getenv("OLLAMA_EMBED_MODEL", "")
     base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
     try:
@@ -19,30 +20,18 @@ async def semantic_retrieve(db, assistant_id, query, method, lexical):
     except ProviderUnavailable:
         raise HTTPException(503, "LOCAL_EMBEDDINGS_UNAVAILABLE") from None
     rows = db.execute(
-        select(Embedding, Chunk, Document)
-        .join(Chunk, Embedding.chunk_id == Chunk.id)
-        .join(Document, Chunk.document_id == Document.id)
-        .where(
-            Document.assistant_id == assistant_id,
-            Document.status == "ready",
-            Embedding.model == model,
+        visible_documents(
+            db,
+            select(Embedding, Chunk, Document)
+            .join(Chunk, Embedding.chunk_id == Chunk.id)
+            .join(Document, Chunk.document_id == Document.id)
+            .where(Embedding.model == model),
+            assistant_id,
+            preview=preview,
         )
+        .order_by(Chunk.document_id, Chunk.ordinal, Chunk.id)
         .limit(5000)
     ).all()
-    settings = db.get(AssistantSettings, assistant_id)
-    if settings and settings.published_version:
-        version = db.scalar(
-            select(AssistantVersion).where(
-                AssistantVersion.assistant_id == assistant_id,
-                AssistantVersion.number == settings.published_version,
-            )
-        )
-        manifest = (
-            {d["id"]: d["hash"] for d in json.loads(version.configuration)["knowledge"]}
-            if version
-            else {}
-        )
-        rows = [(e, c, d) for e, c, d in rows if manifest.get(d.id) == d.content_hash]
     if not rows:
         raise HTTPException(409, "SEMANTIC_INDEX_NOT_READY")
     scored = []

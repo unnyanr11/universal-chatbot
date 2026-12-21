@@ -36,6 +36,17 @@ export class ApiError extends Error {
         "We couldn’t create your account. Check your details or try signing in if you already registered.",
       OWN_AI_KEY_REQUIRED:
         "Connect your own AI service in Settings to use AI answers.",
+      UPLOAD_LIMIT_2MB: "Choose a file smaller than 2 MB.",
+      SOURCE_LIMIT_REACHED:
+        "This assistant has reached its source limit. Remove an unused source before adding more.",
+      SOURCE_NOT_FAILED:
+        "This source is not waiting for a retry. Refresh the source list.",
+      SUPPORTED_TYPES_TXT_MD_PDF_CSV_DOCX:
+        "Choose a TXT, Markdown, CSV, DOCX or text PDF file.",
+      LOCAL_EMBEDDINGS_UNAVAILABLE:
+        "Semantic search is not available. Try keyword search or ask your administrator to configure embeddings.",
+      SEMANTIC_INDEX_NOT_READY:
+        "Semantic search is still unavailable for these sources. Try keyword search.",
       SIGNUP_DISABLED: "New registrations are currently closed.",
     };
     super(

@@ -11,7 +11,7 @@ from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .context import assistant_scope, database, identity, require_writer, widget_active
@@ -33,6 +33,7 @@ from .database import (
     UserMemory,
 )
 from .inference import ProviderUnavailable
+from .retrieval_scope import visible_documents
 
 router = APIRouter(prefix="/v1")
 STOP = set(
@@ -46,27 +47,15 @@ def tokens(text):
 
 def retrieve(db, assistant_id, query, *, preview=False):
     terms = set(tokens(query)[:64])
+    if not terms:
+        return []
     rows = db.execute(
-        select(Chunk, Document)
-        .join(Document)
-        .where(Document.assistant_id == assistant_id, Document.status == "ready")
+        visible_documents(db, select(Chunk, Document).join(Document), assistant_id, preview=preview)
+        .order_by(Chunk.document_id, Chunk.ordinal, Chunk.id)
         .limit(5000)
     ).all()
-    settings = db.get(AssistantSettings, assistant_id)
-    if settings and settings.published_version and not preview:
-        snapshot = db.scalar(
-            select(AssistantVersion).where(
-                AssistantVersion.assistant_id == assistant_id,
-                AssistantVersion.number == settings.published_version,
-            )
-        )
-        manifest = (
-            {d["id"]: d["hash"] for d in json.loads(snapshot.configuration)["knowledge"]}
-            if snapshot
-            else {}
-        )
-        rows = [(chunk, doc) for chunk, doc in rows if manifest.get(doc.id) == doc.content_hash]
-    counts = [Counter(tokens(chunk.text)) for chunk, _ in rows]
+    # Only count terms that can affect this query, not every word in the corpus.
+    counts = [Counter(word for word in tokens(chunk.text) if word in terms) for chunk, _ in rows]
     frequencies = Counter(term for count in counts for term in count)
     scored = []
     for (chunk, doc), count in zip(rows, counts, strict=True):
@@ -116,7 +105,7 @@ class ChatInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = None
     mode: str = Field(default="extractive", pattern="^(extractive|local|model)$")
-    retrieval: str = Field(default="lexical", pattern="^(lexical|semantic|hybrid)$")
+    retrieval: str = Field(default="lexical", pattern="^(lexical|semantic|hybrid|auto)$")
 
 
 @router.post("/assistants/{assistant_id}/documents", status_code=202)
@@ -188,6 +177,29 @@ def documents(scope=Depends(assistant_scope), db=Depends(database)):
             )
         ]
     }
+
+
+@router.post("/assistants/{assistant_id}/documents/{document_id}/retry", status_code=202)
+def retry_document(document_id: str, scope=Depends(assistant_scope), db=Depends(database)):
+    require_writer(scope)
+    doc = db.scalar(
+        select(Document).where(Document.id == document_id, Document.assistant_id == scope[0].id)
+    )
+    if not doc:
+        raise HTTPException(404, "DOCUMENT_NOT_FOUND")
+    if doc.status != "failed":
+        raise HTTPException(409, "SOURCE_NOT_FAILED")
+    claimed = db.execute(
+        update(Job)
+        .where(Job.document_id == doc.id, Job.state == "failed")
+        .values(state="queued", attempts=0, lease_until=0, lease_token="")
+    )
+    if not claimed.rowcount:
+        raise HTTPException(409, "SOURCE_NOT_FAILED")
+    doc.status = "queued"
+    doc.error = ""
+    db.commit()
+    return {"id": doc.id, "status": "queued"}
 
 
 @router.delete("/assistants/{assistant_id}/documents/{document_id}", status_code=204)
@@ -425,11 +437,26 @@ async def chat(
     preview_mode = bool(widget_session and widget_session.preview)
     evidence = retrieve(db, scope[0].id, retrieval_query, preview=preview_mode)
     if body.retrieval != "lexical":
+        import os
+
         from .semantic import semantic_retrieve
 
-        evidence = await semantic_retrieve(
-            db, scope[0].id, retrieval_query, body.retrieval, evidence
-        )
+        if body.retrieval != "auto" or os.getenv("OLLAMA_EMBED_MODEL"):
+            try:
+                evidence = await semantic_retrieve(
+                    db,
+                    scope[0].id,
+                    retrieval_query,
+                    "hybrid" if body.retrieval == "auto" else body.retrieval,
+                    evidence,
+                    preview=preview_mode,
+                )
+            except HTTPException as exc:
+                if body.retrieval != "auto" or exc.detail not in {
+                    "LOCAL_EMBEDDINGS_UNAVAILABLE",
+                    "SEMANTIC_INDEX_NOT_READY",
+                }:
+                    raise
     answer = "I don't have enough information in the approved sources to answer that. Try adding a source or rephrasing your question."
     if evidence:
         answer = "Relevant passages from your sources:\n\n" + "\n\n".join(

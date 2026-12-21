@@ -11,18 +11,63 @@ type Integration = {
   published: boolean;
   has_identity_secret: boolean;
 };
+const platforms = {
+  link: {
+    name: "Share a link / mobile app",
+    instructions:
+      "Share this URL in email, a QR code, your app, or open it in an in-app browser. No code needed.",
+  },
+  html: {
+    name: "HTML / custom website",
+    instructions:
+      "Paste the snippet before the closing body tag on your website. Save and publish your website.",
+  },
+  wordpress: {
+    name: "WordPress",
+    instructions:
+      "Download the plugin, then open Plugins → Add New → Upload Plugin in WordPress. Activate it and configure the assistant URL and ID.",
+  },
+  shopify: {
+    name: "Shopify",
+    instructions:
+      "Use your theme’s custom liquid section or theme code editor to add the snippet. Preview your theme before publishing.",
+  },
+  wix: {
+    name: "Wix / Squarespace",
+    instructions:
+      "Use your website builder’s custom code or code injection settings, if your plan supports them. Otherwise link to the shareable chat page.",
+  },
+  react: {
+    name: "React / Next.js / other apps",
+    instructions:
+      "Load the widget script once on the client, or open the share link from your app. For an authenticated custom UI, see the developer integration below.",
+  },
+};
+type Platform = keyof typeof platforms;
 export function Installation({ assistant }: { assistant: string }) {
   const root = `/v1/assistants/${assistant}`;
   const [tick, setTick] = useState(0),
     [draft, setDraft] = useState<Integration>();
   const data = useResource<Integration>(root + "/integration", tick);
+  const [platform, setPlatform] = useState<Platform>("link");
+  const [label, setLabel] = useState("Chat with us");
+  const [color, setColor] = useState("#1e5548");
+  const [position, setPosition] = useState("right");
   const [host, setHost] = useState("");
   const [check, setCheck] = useState<Record<string, unknown>>();
   const [secret, setSecret] = useState("");
   const [notice, setNotice] = useState("");
   const job = useTask();
   useEffect(() => setDraft(data.data), [data.data]);
-  const snippet = `<script defer src="${location.origin}/widget-loader.js" data-public="1" data-assistant="${assistant}"></script>`;
+  const shareUrl = new URL("/chat.html", location.origin);
+  shareUrl.searchParams.set("assistant", assistant);
+  const escape = (value: string) =>
+    value
+      .replaceAll("&", "&amp;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
+  const snippet = `<script defer src="${location.origin}/widget-loader.js" data-public="1" data-assistant="${escape(assistant)}" data-label="${escape(label)}" data-color="${color}" data-position="${position}"></script>`;
   return (
     <section className="panel">
       <h2>Publish and install</h2>
@@ -112,28 +157,105 @@ export function Installation({ assistant }: { assistant: string }) {
           </button>
         </>
       )}
-      <h3>Copy to your website</h3>
-      <pre>{snippet}</pre>
-      <button
-        onClick={() =>
-          job.task(async () => {
-            await navigator.clipboard.writeText(snippet);
-            setNotice("Public embed code copied.");
-          })
-        }
-      >
-        Copy public embed code
-      </button>
-      <p>
-        <a
-          href={`/chat.html?assistant=${encodeURIComponent(assistant)}`}
-          target="_blank"
-          rel="noopener noreferrer"
+      <h3>Choose where to install</h3>
+      <label>
+        Platform
+        <select
+          value={platform}
+          onChange={(event) => setPlatform(event.target.value as Platform)}
         >
+          {Object.entries(platforms).map(([id, item]) => (
+            <option key={id} value={id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p>{platforms[platform].instructions}</p>
+      {platform === "wordpress" && (
+        <p>
+          <a href="/v1/downloads/wordpress">Download WordPress plugin</a>
+        </p>
+      )}
+      {platform !== "link" && platform !== "wordpress" && (
+        <>
+          <div className="button-row">
+            <label>
+              Chat button text
+              <input
+                value={label}
+                maxLength={40}
+                onChange={(event) => setLabel(event.target.value)}
+              />
+            </label>
+            <label>
+              Button colour
+              <input
+                type="color"
+                value={color}
+                onChange={(event) => setColor(event.target.value)}
+              />
+            </label>
+            <label>
+              Button position
+              <select
+                value={position}
+                onChange={(event) => setPosition(event.target.value)}
+              >
+                <option value="right">Bottom right</option>
+                <option value="left">Bottom left</option>
+              </select>
+            </label>
+          </div>
+          <button
+            type="button"
+            style={{ backgroundColor: color, color: "white" }}
+            disabled
+          >
+            {label || "Chat with us"}
+          </button>
+          <pre>{snippet}</pre>
+          <button
+            onClick={() =>
+              job.task(async () => {
+                await navigator.clipboard.writeText(snippet);
+                setNotice("Public embed code copied.");
+              })
+            }
+          >
+            Copy public embed code
+          </button>
+        </>
+      )}
+      <label>
+        Shareable chat link
+        <input
+          readOnly
+          value={shareUrl.href}
+          onFocus={(event) => event.target.select()}
+        />
+      </label>
+      <div className="button-row">
+        <button
+          onClick={() =>
+            job.task(async () => {
+              await navigator.clipboard.writeText(shareUrl.href);
+              setNotice("Chat link copied.");
+            })
+          }
+        >
+          Copy chat link
+        </button>
+        <a href={shareUrl.href} target="_blank" rel="noopener noreferrer">
           Open shareable chat page
-        </a>{" "}
-        · <a href="/v1/downloads/wordpress">Download WordPress plugin</a>
-      </p>
+        </a>
+      </div>
+      {(!draft?.published || !draft.enabled) && (
+        <p className="muted">
+          The live chat will become available once you publish your assistant
+          and save guest chat as enabled.
+        </p>
+      )}
       <form
         onSubmit={(event) => {
           event.preventDefault();

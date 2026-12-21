@@ -209,13 +209,61 @@ export function useStudio() {
         if (active) setBranding(result.configuration);
       })
       .catch(() => {});
-    const timer = setInterval(load, 4000);
     return () => {
       active = false;
-      clearInterval(timer);
       controller.current?.abort();
     };
   }, [assistant]);
+  // Poll only while ingestion is pending, and never overlap requests.
+  const processing = docs.some((doc) =>
+    ["queued", "processing", "running"].includes(doc.status),
+  );
+  useEffect(() => {
+    if (!assistant || !processing) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const abort = new AbortController();
+    async function poll() {
+      if (document.visibilityState === "visible") {
+        try {
+          const result = await client.request<{ items: Document[] }>(
+            bot("/documents"),
+            { signal: abort.signal },
+          );
+          if (active) setDocs(result.items);
+        } catch (error) {
+          if (active)
+            setError(
+              error instanceof Error
+                ? error.message
+                : "Could not refresh sources.",
+            );
+        }
+      }
+      if (active) timer = setTimeout(poll, 4000);
+    }
+    timer = setTimeout(poll, 4000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [assistant, processing]);
+  useEffect(() => {
+    if (!assistant || !["Knowledge", "Get started"].includes(tab)) return;
+    const abort = new AbortController();
+    client
+      .request<{ items: Document[] }>(bot("/documents"), {
+        signal: abort.signal,
+      })
+      .then((result) => {
+        if (!abort.signal.aborted) setDocs(result.items);
+      })
+      .catch((error) => {
+        if (!abort.signal.aborted) setError(error.message);
+      });
+    return () => abort.abort();
+  }, [assistant, tab]);
   useEffect(() => {
     if (!project || !token || tab !== "Appointments") return;
     let active = true;

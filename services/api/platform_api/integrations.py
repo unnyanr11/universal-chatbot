@@ -67,6 +67,24 @@ TEMPLATES = {
         "welcome_message": "Ask about our services or book an appointment. Booking requires verified identity.",
         "suggested_questions": ["Book an appointment", "What services are available?"],
     },
+    "product": {
+        "name": "Product information",
+        "description": "Answer product questions from your approved catalogue and policies.",
+        "welcome_message": "Ask about our products or policies.",
+        "suggested_questions": ["What products are available?", "What is your return policy?"],
+    },
+    "education": {
+        "name": "Education and course FAQ",
+        "description": "Answer questions from approved course materials and public information.",
+        "welcome_message": "Ask a question about the course or learning materials.",
+        "suggested_questions": ["What topics are covered?", "Where can I find course information?"],
+    },
+    "website": {
+        "name": "Website guide",
+        "description": "Guide visitors through your approved website content.",
+        "welcome_message": "What are you looking for on this website?",
+        "suggested_questions": ["What information can I find here?", "How can I get in touch?"],
+    },
 }
 
 
