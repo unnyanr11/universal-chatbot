@@ -26,6 +26,7 @@ from .database import (
     Session,
     User,
 )
+from .runtime_policy import external_only
 
 router = APIRouter(prefix="/v1")
 
@@ -137,7 +138,12 @@ async def auth_request(path, payload, *, method="POST", access_token=None):
 
 @router.get("/registration")
 def registration_status():
-    return {"enabled": signup_enabled(), "email_confirmation": True, "own_api_key": True}
+    return {
+        "enabled": signup_enabled(),
+        "email_confirmation": True,
+        "own_api_key": True,
+        "own_runtime": external_only(),
+    }
 
 
 @router.post("/registrations", status_code=202)
@@ -195,11 +201,14 @@ async def login_public(db, email, password):
             project = Project(organization_id=organization.id, name=name + " workspace")
             db.add(project)
             db.flush()
-            db.add(
-                Assistant(
-                    project_id=project.id, name="My assistant", welcome_message="How can I help?"
+            if not external_only():
+                db.add(
+                    Assistant(
+                        project_id=project.id,
+                        name="My assistant",
+                        welcome_message="How can I help?",
+                    )
                 )
-            )
             db.commit()
         except IntegrityError:
             db.rollback()

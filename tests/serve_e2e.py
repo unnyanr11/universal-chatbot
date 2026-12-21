@@ -18,9 +18,37 @@ def main():
         os.environ["PROVIDER_SECRET_KEY"] = Fernet.generate_key().decode()
         os.environ["AI_PROVIDER"] = "ollama"
         os.environ["OLLAMA_MODEL"] = ""
+        os.environ["PUBLIC_WORKSPACE_RUNTIME"] = "external"
         os.environ["DEMO_PASSWORD"] = "synthetic-e2e-password"
         migrate(os.environ["DATABASE_URL"])
         seed()
+        from platform_api.app import passwords
+        from platform_api.database import (
+            Membership,
+            Organization,
+            Project,
+            PublicWorkspace,
+            User,
+            connect,
+        )
+
+        engine, sessions = connect(os.environ["DATABASE_URL"])
+        with sessions.begin() as db:
+            user = User(
+                email="owner@offload.example",
+                password_hash=passwords.hash(os.environ["DEMO_PASSWORD"]),
+            )
+            org = Organization(name="External runtime acceptance")
+            db.add_all([user, org])
+            db.flush()
+            db.add_all(
+                [
+                    PublicWorkspace(organization_id=org.id),
+                    Membership(user_id=user.id, organization_id=org.id, role="owner"),
+                    Project(organization_id=org.id, name="External runtime acceptance"),
+                ]
+            )
+        engine.dispose()
         worker = subprocess.Popen([sys.executable, "-m", "platform_api.worker"])
         try:
             import uvicorn

@@ -35,6 +35,10 @@ export class ApiError extends Error {
         "Account services are temporarily unavailable. Please try again later.",
       SIGNUP_FAILED:
         "We couldn’t create your account. Check your details or try signing in if you already registered.",
+      PUBLIC_INVITE_SIGN_UP_FIRST:
+        "Create and confirm your public account first, then sign in and accept the invitation.",
+      USER_RUNTIME_REQUIRED:
+        "This workspace uses your own chatbot server. Open your runtime to perform this action.",
       OWN_AI_KEY_REQUIRED:
         "Connect your own AI service in Settings to use AI answers.",
       UPLOAD_LIMIT_2MB: "Choose a file smaller than 2 MB.",

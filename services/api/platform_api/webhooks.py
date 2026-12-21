@@ -140,11 +140,17 @@ def disable(
 
 
 def deliver_once(sessions):
+    from .runtime_policy import managed_projects
+
+    managed_endpoints = select(WebhookEndpoint.id).where(
+        WebhookEndpoint.project_id.in_(managed_projects())
+    )
     now, token = int(time.time()), secrets.token_hex(16)
     with sessions.begin() as db:
         db.execute(
             update(WebhookDelivery)
             .where(
+                WebhookDelivery.endpoint_id.in_(managed_endpoints),
                 WebhookDelivery.state == "sending",
                 WebhookDelivery.lease_until < now,
                 WebhookDelivery.attempts >= 5,
@@ -157,7 +163,11 @@ def deliver_once(sessions):
         )
         candidate = db.scalar(
             select(WebhookDelivery.id)
-            .where(ready, WebhookDelivery.attempts < 5)
+            .where(
+                ready,
+                WebhookDelivery.endpoint_id.in_(managed_endpoints),
+                WebhookDelivery.attempts < 5,
+            )
             .order_by(WebhookDelivery.due_at)
             .limit(1)
         )
@@ -165,7 +175,11 @@ def deliver_once(sessions):
             return False
         claimed = db.execute(
             update(WebhookDelivery)
-            .where(WebhookDelivery.id == candidate, ready)
+            .where(
+                WebhookDelivery.id == candidate,
+                WebhookDelivery.endpoint_id.in_(managed_endpoints),
+                ready,
+            )
             .values(
                 state="sending",
                 attempts=WebhookDelivery.attempts + 1,

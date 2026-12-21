@@ -284,6 +284,11 @@ class GuestInput(Input):
 @router.post("/public/assistants/{assistant_id}/sessions", status_code=201)
 def guest(assistant_id: str, body: GuestInput, db=Depends(database)):
     assistant = db.get(Assistant, assistant_id)
+    from .runtime_policy import external_workspace
+
+    project = db.get(Project, assistant.project_id) if assistant else None
+    if not project or external_workspace(db, project.organization_id):
+        raise HTTPException(404, "PUBLIC_ASSISTANT_UNAVAILABLE")
     row = db.get(AssistantIntegration, assistant_id)
     config = published(db, assistant_id)
     if not assistant or not row or not row.enabled or not config:

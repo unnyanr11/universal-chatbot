@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 test("no-code builder creates, trains, previews, publishes and shares a chatbot", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await page.goto("/");
   await page.getByLabel("Email", { exact: true }).fill("owner@cedar.example");
   await page

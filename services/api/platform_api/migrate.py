@@ -4,7 +4,7 @@ from sqlalchemy import text
 
 from .database import Base, connect, environment_database_url, is_supabase_database
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 
 def protect_supabase_tables(conn):
@@ -48,6 +48,23 @@ def migrate(url):
                     "CREATE INDEX IF NOT EXISTS ix_jobs_claim ON jobs (state, attempts, lease_until)",
                 ):
                     conn.execute(text(statement))
+            if (version or 0) < 13:
+                # Preserve provenance for existing local members whose memberships
+                # are exclusively public; do not downgrade explicitly trusted owners.
+                conn.execute(
+                    text("""
+                    INSERT INTO runtime_restricted_accounts (user_id)
+                    SELECT DISTINCT m.user_id FROM memberships m
+                    JOIN public_workspaces p ON p.organization_id = m.organization_id
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM memberships other
+                        WHERE other.user_id = m.user_id AND NOT EXISTS (
+                            SELECT 1 FROM public_workspaces q WHERE q.organization_id = other.organization_id
+                        )
+                    )
+                    ON CONFLICT (user_id) DO NOTHING
+                """)
+                )
             for revision in range((version or 0) + 1, SCHEMA_VERSION + 1):
                 conn.execute(
                     text("INSERT INTO schema_version VALUES (:version)"), {"version": revision}

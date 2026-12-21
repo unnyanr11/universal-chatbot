@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { useStudio } from "./useStudio";
 import { client, widget, type Assistant } from "./model";
 import "./style.css";
+import { RuntimeScreen } from "./screens/RuntimeScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { OverviewScreen } from "./screens/OverviewScreen";
 const BuilderScreen = React.lazy(() =>
@@ -50,6 +51,8 @@ function App() {
   } = studio;
   if (location.hash.startsWith("#invite=")) return <Join />;
   if (!token) return <LoginScreen studio={studio} />;
+  if (projects.find((p) => p.id === project)?.runtime_required)
+    return <RuntimeScreen key={project} studio={studio} />;
   const role = projects.find((p) => p.id === project)?.role ?? "end_user";
   const writer = ["owner", "administrator", "developer"].includes(role);
   const current = assistants.find((a) => a.id === assistant);

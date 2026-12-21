@@ -3,8 +3,7 @@
 Public signup uses Supabase Auth for email/password accounts and email confirmation.
 Existing local/bootstrap/invited accounts keep their existing login. A confirmed
 Supabase account cannot take over an existing local account just by sharing its email.
-New users receive one private organization, an owner membership, a project and an
-assistant. Supabase user metadata is used only for the workspace's display name;
+New public users receive one private organization, an owner membership and a project. In the default external-runtime mode the application does not create a hosted assistant. Supabase user metadata is used only for the workspace's display name;
 it never supplies a role or an organization identifier.
 
 ## Operator setup
@@ -23,34 +22,28 @@ it never supplies a role or an organization identifier.
    URL tokens are discarded, and only a server-verified password exchange opens
    an application session.
 5. Run `python -m platform_api.migrate` against the production database, or let the
-   worker migrate before opening signups. Schema revision 10 adds `public_accounts`
-   and `public_workspaces` without changing existing accounts. Both tables use the
-   same server-only RLS/revoked Data API privileges as the other application tables.
+   worker migrate before opening signups. Schema revision 13 includes runtime connections and account provenance. All application tables use server-only RLS/revoked Data API privileges on Supabase.
 6. Set `PUBLIC_SIGNUP_ENABLED=true`, redeploy, and test with an email outside your
-   Supabase project team: register, confirm the email, sign in, add an AI key,
-   upload a source, test a reply, publish and install. Do not announce public
-   availability until that complete flow passes.
+   Supabase project team: register, confirm the email, sign in, save a user-owned runtime address, then separately sign in to that runtime, upload a source, test a reply and publish its widget. Do not announce public availability until that complete flow passes.
 
 Closing signups does not lock out existing public accounts. Existing account login
 still requires the Supabase URL/key. Never remove the public-account policy rows
 to restore a deployment default: that would allow an unintended use of operator AI.
 
+## External runtime by default
+
+Public workspaces use their own deployment by default (`PUBLIC_WORKSPACE_RUNTIME=external`, also the default when omitted). The platform stores account/session records, workspace and team metadata, a runtime URL, and bounded security/administrative metadata. It does not proxy chat requests or store users' runtime database credentials or AI keys. On their own instance, users operate the full visual dashboard, worker, knowledge store, guest widget, support inbox, appointments and workflows using their own infrastructure.
+
+Public workspaces cannot execute central chatbot operations, including through pre-existing widget sessions. Existing managed documents are not deleted or transferred automatically. Workspace owners can explicitly download and remove old sources, and users can export or erase their own existing activity. Previously issued widget links on the shared server stop working for these workspaces; publish fresh links from the user's own instance. Existing operator-controlled workspaces continue to work as before.
+
+For an intentional compatibility deployment only, `PUBLIC_WORKSPACE_RUNTIME=managed` restores the earlier public-hosting behavior (and associated storage/compute costs). Use the same policy value on the API and worker; restart both together. In managed mode public workspaces still never inherit an operator generation key or local Ollama model. This option must not be enabled if the aim is to offload public workloads.
+
+See [USER_OWNED_RUNTIME.md](USER_OWNED_RUNTIME.md) for the architecture, setup and migration steps.
+
 ## Boundaries and limits
 
-Public workspaces never inherit the operator's cloud API key or local Ollama model.
-Users supply an encrypted assistant-specific cloud key in Settings. Disconnecting
-that key returns the assistant to an unconfigured, source-based mode. The legacy
-deployment inference diagnostic is forbidden for public workspaces. Additional
-organizations created by public users retain the same policy.
+There is a global budget of 10 registration requests per minute and 20 login requests per minute, plus Supabase Auth's rate limits. Public accounts can own up to three workspaces; their pending invitations plus members are capped at twenty per organization. In opt-in managed mode each public project can have ten assistants and each assistant can have fifty sources of at most 2 MB each. These are beta safeguards, not a billing or unlimited-storage service.
 
-There is a global budget of 10 registration requests per minute and the existing
-20 login requests per minute, plus Supabase Auth's rate limits. Public accounts
-can own up to three workspaces; each public project can have ten assistants, and
-each assistant can have fifty sources of at most 2 MB each. Website imports use
-the same source limit. PostgreSQL row locks serialize quota checks. These are
-initial beta safeguards, not a billing or unlimited-storage service.
+Invited public-workspace members must sign up and confirm their own public account first before accepting an invitation in external mode. Legacy local accounts originating in public workspaces retain the public-workspace policy for new organizations, rather than gaining trusted hosting as a result of local login. Entering a trusted workspace still requires an authorized invitation.
 
-The application uses expiring, revocable opaque sessions after Supabase sign-in,
-not Supabase tokens for Data API access. Password recovery UI, billing, automated
-account deletion and CAPTCHA are not included in this release. Configure Supabase
-abuse protections and adjust rate limits before scaling beyond a small beta.
+The application uses expiring, revocable opaque sessions after Supabase sign-in, not Supabase tokens for Data API access. Password recovery UI, billing, automated account deletion and CAPTCHA are not included. Configure Supabase abuse protections and adjust rate limits before scaling beyond a small beta.

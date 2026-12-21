@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from .context import assistant_scope, database, require_writer
 from .database import ArchivedDocument, Document, Job, PublicWorkspace, WebsiteWatch
 from .remote import RemoteError, read_page
+from .runtime_policy import managed_assistants, managed_documents
 
 router = APIRouter(prefix="/v1")
 
@@ -158,6 +159,7 @@ def check_once(sessions):
             .join(Document, Document.id == WebsiteWatch.document_id)
             .where(
                 Document.status == "ready",
+                Document.assistant_id.in_(managed_assistants()),
                 WebsiteWatch.interval_hours > 0,
                 WebsiteWatch.next_check <= now,
                 WebsiteWatch.replacement_id.is_(None),
@@ -172,6 +174,7 @@ def check_once(sessions):
             update(WebsiteWatch)
             .where(
                 WebsiteWatch.id == candidate,
+                WebsiteWatch.document_id.in_(managed_documents()),
                 WebsiteWatch.interval_hours > 0,
                 WebsiteWatch.next_check <= now,
                 WebsiteWatch.replacement_id.is_(None),

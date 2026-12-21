@@ -18,7 +18,7 @@ This release extends the existing no-code builder; it does not complete the full
 
 ## Deployment
 
-Run python -m platform_api.migrate (schema 12) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
+Run python -m platform_api.migrate (schema 13) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
 
 ## Second increment: indexed retrieval, website revision monitoring and answer routing
 
@@ -27,6 +27,10 @@ Run python -m platform_api.migrate (schema 12) with the deployment's database cr
 - Opt-in daily or weekly monitoring for reviewed website imports. The worker uses the original same-host public HTTPS fetch policy. A changed page produces a review with current and detected text; approval queues a new immutable revision. Successful indexing retires the old source from drafts, but the live manifest remains unchanged until explicitly republished. Failed indexing leaves the original in use. Dismissed identical changes are not repeatedly presented. Legacy website imports can attach a watch by reviewing an unchanged URL again. Retained versions consume the existing source allowance; removing a source still redacts dependent historical answers. A running worker is required.
 - Automatic answer mode avoids model calls for exact, complete single-chunk structured FAQs when found in the evidence, uses the configured model for other supported questions, and falls back to sourced excerpts if inference is unavailable, times out, or returns invalid citation numbers. This mode returns a validated final result; explicit AI mode retains token streaming and explicit failure behavior. No automatic switching to other service accounts or providers is performed.
 - Synthetic SQLite benchmark: 1,000 chunks, median of seven warm runs with identical result lists; one local measurement was 167.08 ms unindexed versus 26.53 ms indexed (6.30×). Run `PYTHONPATH=services/api python scripts/benchmark_lexical.py` to repeat. This is a selective-query microbenchmark, not a production or PostgreSQL latency guarantee; index storage/write overhead and workload selectivity affect results.
+
+## Third increment: user-owned execution
+
+Public workspaces now default to external runtimes. The shared application retains workspace/account metadata and an unverified user-supplied server address, but denies public workload operations and guest sessions. Queued work for public tenants is not claimed by the worker. Existing sources remain available for explicit administrative download/removal. Users install the full Studio on their own servers and publish from that origin; the shared platform neither proxies nor forwards credentials. See [USER_OWNED_RUNTIME.md](USER_OWNED_RUNTIME.md).
 
 ## Remaining roadmap
 

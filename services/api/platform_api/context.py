@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .database import Assistant, AssistantIntegration, Membership, Project, Session, WidgetSession
+from .runtime_policy import enforce_assistant, enforce_project
 
 bearer = HTTPBearer(auto_error=False)
 WRITERS = {"owner", "administrator", "developer"}
@@ -41,6 +42,7 @@ def identity(
             and (not config or not config.enabled or config.revision != widget.revision)
         ):
             raise HTTPException(401, "WIDGET_SESSION_REVOKED")
+        enforce_assistant(db, db.get(Project, assistant.project_id))
         suffix = request.url.path.removeprefix(f"/v1/assistants/{assistant.id}")
         allowed = request.url.path.startswith(f"/v1/assistants/{assistant.id}/") and (
             suffix in {"/chat", "/widget-info", "/provider/status"}
@@ -81,11 +83,14 @@ def identity(
     return session
 
 
-def project_scope(project_id: str, session=Depends(identity), db=Depends(database)):
+def project_scope(
+    project_id: str, request: Request, session=Depends(identity), db=Depends(database)
+):
     project = db.get(Project, project_id)
     member = db.get(Membership, (session.user_id, project.organization_id)) if project else None
     if not member:
         raise HTTPException(404, "PROJECT_NOT_FOUND")
+    enforce_project(request, db, project)
     return project, member
 
 
@@ -95,6 +100,7 @@ def assistant_scope(assistant_id: str, session=Depends(identity), db=Depends(dat
     member = db.get(Membership, (session.user_id, project.organization_id)) if project else None
     if not member:
         raise HTTPException(404, "ASSISTANT_NOT_FOUND")
+    enforce_assistant(db, project)
     return assistant, member
 
 

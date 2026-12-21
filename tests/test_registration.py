@@ -78,6 +78,7 @@ def test_signup_is_rate_limited_and_does_not_create_unverified_workspaces(setup,
 def test_confirmed_public_user_has_isolated_workspace_and_cannot_spend_operator_key(
     setup, monkeypatch
 ):
+    monkeypatch.setenv("PUBLIC_WORKSPACE_RUNTIME", "managed")
     client, app = setup
     configure(monkeypatch)
     subject = str(uuid4())
@@ -227,6 +228,7 @@ def test_supabase_auth_boundary_sanitizes_upstream_errors(monkeypatch):
 
 
 def test_public_source_and_assistant_limits(setup, monkeypatch):
+    monkeypatch.setenv("PUBLIC_WORKSPACE_RUNTIME", "managed")
     from platform_api.database import Assistant, Document
 
     client, app = setup

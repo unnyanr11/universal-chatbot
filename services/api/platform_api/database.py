@@ -544,3 +544,22 @@ class ChunkTerm(Base):
         ForeignKey("chunks.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     frequency: Mapped[int]
+
+
+class RuntimeConnection(Base):
+    """Only a user's runtime location; never a provider key or database credential."""
+
+    __tablename__ = "runtime_connections"
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    url: Mapped[str]
+
+
+class RuntimeRestrictedAccount(Base):
+    """Local accounts originating in a public workspace cannot create trusted tenants."""
+
+    __tablename__ = "runtime_restricted_accounts"
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )

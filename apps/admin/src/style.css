@@ -1423,3 +1423,17 @@ summary {
 .website-comparison section {
   min-width: 0;
 }
+
+.runtime-portal {
+  max-width: 1000px;
+}
+.runtime-portal > .panel {
+  margin-bottom: 20px;
+}
+.runtime-portal ol {
+  padding-left: 24px;
+  line-height: 1.8;
+}
+.runtime-portal a {
+  overflow-wrap: anywhere;
+}

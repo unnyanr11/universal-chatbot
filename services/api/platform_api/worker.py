@@ -11,6 +11,7 @@ import time
 from sqlalchemy import and_, delete, or_, select, update
 
 from .database import (
+    Booking,
     Chunk,
     Document,
     Embedding,
@@ -26,35 +27,45 @@ from .database import (
     environment_database_url,
 )
 from .inference import ProviderUnavailable, embed_texts
+from .runtime_policy import managed_documents, managed_projects
 
 
-def run_once(sessions):
+def run_once(sessions, *, maintenance=True):
     now = int(time.time())
     token = secrets.token_hex(16)
     with sessions.begin() as db:
-        for model in (
-            UserMemory,
-            Invitation,
-            Session,
-            WebsiteReview,
-            IdentityNonce,
-            IntegrationCounter,
-        ):
-            db.execute(delete(model).where(model.expires_at <= now))
-        exhausted = list(
-            db.scalars(
-                select(Job).where(Job.state == "running", Job.lease_until < now, Job.attempts >= 3)
+        if maintenance:
+            for model in (
+                UserMemory,
+                Invitation,
+                Session,
+                WebsiteReview,
+                IdentityNonce,
+                IntegrationCounter,
+            ):
+                db.execute(delete(model).where(model.expires_at <= now))
+            exhausted = list(
+                db.scalars(
+                    select(Job).where(
+                        Job.document_id.in_(managed_documents()),
+                        Job.state == "running",
+                        Job.lease_until < now,
+                        Job.attempts >= 3,
+                    )
+                )
             )
-        )
-        for failed in exhausted:
-            failed.state = "failed"
-            document = db.get(Document, failed.document_id)
-            if document:
-                document.status = "failed"
-                document.error = "Worker retry budget exhausted. Delete and re-upload the source."
+            for failed in exhausted:
+                failed.state = "failed"
+                document = db.get(Document, failed.document_id)
+                if document:
+                    document.status = "failed"
+                    document.error = (
+                        "Worker retry budget exhausted. Delete and re-upload the source."
+                    )
         candidate = db.scalar(
             select(Job.id)
             .where(
+                Job.document_id.in_(managed_documents()),
                 Job.attempts < 3,
                 or_(Job.state == "queued", and_(Job.state == "running", Job.lease_until < now)),
             )
@@ -67,6 +78,7 @@ def run_once(sessions):
                 update(Job)
                 .where(
                     Job.id == candidate,
+                    Job.document_id.in_(managed_documents()),
                     Job.attempts < 3,
                     or_(Job.state == "queued", and_(Job.state == "running", Job.lease_until < now)),
                 )
@@ -78,11 +90,18 @@ def run_once(sessions):
                 )
                 .returning(Job.document_id)
             ).scalar_one_or_none()
-        db.execute(
-            update(Reminder)
-            .where(Reminder.status == "scheduled", Reminder.due_at <= now)
-            .values(status="delivered")
-        )
+        if maintenance:
+            db.execute(
+                update(Reminder)
+                .where(
+                    Reminder.booking_id.in_(
+                        select(Booking.id).where(Booking.project_id.in_(managed_projects()))
+                    ),
+                    Reminder.status == "scheduled",
+                    Reminder.due_at <= now,
+                )
+                .values(status="delivered")
+            )
     if not claimed:
         return False
     with sessions() as db:
@@ -194,10 +213,15 @@ def main():
             from .bootstrap import initialize_from_environment
 
             initialize_from_environment(sessions)
+        maintenance_due = 0.0
+        idle_seconds = 1
         while True:
             from .webhooks import deliver_once
 
-            ingested = run_once(sessions)
+            maintenance = time.monotonic() >= maintenance_due
+            ingested = run_once(sessions, maintenance=maintenance)
+            if maintenance:
+                maintenance_due = time.monotonic() + 60
             delivered = deliver_once(sessions)
             from .website_sync import check_once
 
@@ -206,7 +230,10 @@ def main():
                 from .lexical import backfill_once
 
                 if not backfill_once(sessions):
-                    time.sleep(1)
+                    time.sleep(idle_seconds)
+                    idle_seconds = min(idle_seconds * 2, 15)
+                    continue
+            idle_seconds = 1
     except KeyboardInterrupt:
         pass
     finally:

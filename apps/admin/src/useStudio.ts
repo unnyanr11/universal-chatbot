@@ -50,6 +50,9 @@ export function useStudio() {
     [debugQuery, setDebugQuery] = useState(""),
     [results, setResults] = useState<(Citation & { score: number })[]>([]),
     [provider, setProvider] = useState("checking");
+  const runtimeRequired = Boolean(
+    projects.find((p) => p.id === project)?.runtime_required,
+  );
   const currentScope = useRef({ assistant, project });
   currentScope.current = { assistant, project };
   const controller = useRef<AbortController | null>(null);
@@ -150,6 +153,11 @@ export function useStudio() {
     setReschedule("");
     setService("");
     setSlots([]);
+    setAssistants([]);
+    setServices([]);
+    setBookings([]);
+    setTools([]);
+    if (runtimeRequired) return;
     Promise.all([
       client.request<{ items: Assistant[] }>(api("/assistants")),
       client.request<{ items: Service[] }>(api("/services")),
@@ -171,7 +179,7 @@ export function useStudio() {
     return () => {
       active = false;
     };
-  }, [project]);
+  }, [project, runtimeRequired]);
   useEffect(() => {
     setMessages([]);
     setConversation(undefined);
@@ -179,7 +187,7 @@ export function useStudio() {
     setSource(null);
     setResults([]);
     setBranding(undefined);
-    if (!assistant) return;
+    if (!assistant || runtimeRequired) return;
     let active = true;
     const load = () =>
       client
@@ -221,13 +229,13 @@ export function useStudio() {
       active = false;
       controller.current?.abort();
     };
-  }, [assistant]);
+  }, [assistant, runtimeRequired]);
   // Poll only while ingestion is pending, and never overlap requests.
   const processing = docs.some((doc) =>
     ["queued", "processing", "running"].includes(doc.status),
   );
   useEffect(() => {
-    if (!assistant || !processing) return;
+    if (!assistant || !processing || runtimeRequired) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const abort = new AbortController();
@@ -256,9 +264,13 @@ export function useStudio() {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [assistant, processing]);
+  }, [assistant, processing, runtimeRequired]);
   useEffect(() => {
-    if (!assistant || !["Knowledge", "Get started", "Builder"].includes(tab))
+    if (
+      !assistant ||
+      runtimeRequired ||
+      !["Knowledge", "Get started", "Builder"].includes(tab)
+    )
       return;
     const abort = new AbortController();
     client
@@ -272,9 +284,9 @@ export function useStudio() {
         if (!abort.signal.aborted) setError(error.message);
       });
     return () => abort.abort();
-  }, [assistant, tab]);
+  }, [assistant, tab, runtimeRequired]);
   useEffect(() => {
-    if (!project || !token || tab !== "Appointments") return;
+    if (!project || !token || runtimeRequired || tab !== "Appointments") return;
     let active = true;
     client
       .request<{ items: Booking[] }>(api("/bookings"))
@@ -287,7 +299,7 @@ export function useStudio() {
     return () => {
       active = false;
     };
-  }, [tab, project, token]);
+  }, [tab, project, token, runtimeRequired]);
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busy]);

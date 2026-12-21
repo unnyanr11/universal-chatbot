@@ -106,6 +106,27 @@ def invite(
     admin(scope)
     if scope[1].role != "owner" and body.role in {"owner", "administrator"}:
         raise HTTPException(403, "OWNER_REQUIRED_FOR_PRIVILEGED_ROLE")
+    from sqlalchemy import func
+
+    from .database import PublicWorkspace
+
+    if db.get(PublicWorkspace, scope[0].organization_id, with_for_update=True):
+        pending = db.scalar(
+            select(func.count())
+            .select_from(Invitation)
+            .where(
+                Invitation.organization_id == scope[0].organization_id,
+                Invitation.expires_at > time.time(),
+                Invitation.consumed.is_(False),
+            )
+        )
+        members = db.scalar(
+            select(func.count())
+            .select_from(Membership)
+            .where(Membership.organization_id == scope[0].organization_id)
+        )
+        if pending + members >= 20:
+            raise HTTPException(409, "WORKSPACE_TEAM_LIMIT_REACHED")
     token = secrets.token_urlsafe(32)
     invitation = Invitation(
         digest=digest(token),
@@ -136,10 +157,17 @@ def register(body: JoinInput, db=Depends(database)):
     if db.scalar(select(User.id).where(User.email == body.email.lower())):
         raise HTTPException(409, "SIGN_IN_TO_ACCEPT_EXISTING_ACCOUNT")
     invitation = consume(db, body.token, body.email)
+    from .database import PublicWorkspace, RuntimeRestrictedAccount
+    from .runtime_policy import external_workspace
+
+    if external_workspace(db, invitation.organization_id):
+        raise HTTPException(403, "PUBLIC_INVITE_SIGN_UP_FIRST")
     user = User(email=body.email.lower(), password_hash=passwords.hash(body.password))
     db.add(user)
     try:
         db.flush()
+        if db.get(PublicWorkspace, invitation.organization_id):
+            db.add(RuntimeRestrictedAccount(user_id=user.id))
         db.add(
             Membership(
                 user_id=user.id, organization_id=invitation.organization_id, role=invitation.role

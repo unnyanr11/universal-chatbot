@@ -32,6 +32,7 @@ from .database import (
     environment_database_url,
 )
 from .inference import ProviderUnavailable
+from .runtime_policy import external_only, public_account_policy
 
 passwords = PasswordHash.recommended()
 dummy_hash = passwords.hash(secrets.token_urlsafe(32))
@@ -186,8 +187,9 @@ def create_app(database_url=None, provider=None):
     @app.get("/v1/projects")
     def projects(session=Depends(identity), db=Depends(database)):
         rows = db.execute(
-            select(Project, Membership.role)
+            select(Project, Membership.role, PublicWorkspace.organization_id)
             .join(Membership, Membership.organization_id == Project.organization_id)
+            .outerjoin(PublicWorkspace, PublicWorkspace.organization_id == Project.organization_id)
             .where(Membership.user_id == session.user_id)
             .order_by(Project.id)
             .limit(100)
@@ -200,8 +202,9 @@ def create_app(database_url=None, provider=None):
                     "environment": p.environment,
                     "organization_id": p.organization_id,
                     "role": role,
+                    "runtime_required": bool(public_org and external_only()),
                 }
-                for p, role in rows
+                for p, role, public_org in rows
             ]
         }
 
@@ -279,7 +282,9 @@ def create_app(database_url=None, provider=None):
         return {"id": assistant.id, "name": assistant.name, "status": assistant.status}
 
     @app.get("/v1/provider")
-    async def provider_status(session=Depends(identity)):
+    async def provider_status(session=Depends(identity), db=Depends(database)):
+        if public_account_policy(db, session.user_id):
+            raise HTTPException(403, "OWN_AI_KEY_REQUIRED")
         return await app.state.provider.check()
 
     @app.post("/v1/projects/{project_id}/inference-check")
@@ -322,8 +327,10 @@ def create_app(database_url=None, provider=None):
     app.include_router(management_router)
     app.include_router(support_router)
     app.include_router(workflow_router)
+    from .runtime_connections import router as runtime_router
     from .website_sync import router as website_sync_router
 
+    app.include_router(runtime_router)
     app.include_router(website_sync_router)
     app.include_router(knowledge_router)
     app.include_router(booking_router)

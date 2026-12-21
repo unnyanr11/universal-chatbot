@@ -166,7 +166,7 @@ No external email, SMS, commerce, payment, calendar or arbitrary HTTP connector 
 
 ## Public accounts
 
-To let visitors register and build their own chatbots, follow [Public signup setup](docs/PUBLIC_SIGNUP.md). Supabase Auth confirms new emails, and each public user gets an isolated workspace with their own AI credentials. Keep registration closed until production email delivery and confirmation redirects are verified.
+To let visitors register and build their own chatbots, follow [Public signup setup](docs/PUBLIC_SIGNUP.md). Supabase Auth confirms new emails. Public users get a lightweight workspace and link to their own self-hosted chatbot instance; public execution is blocked on the shared platform by default. See [user-owned runtime architecture](docs/USER_OWNED_RUNTIME.md). Keep registration closed until production email delivery, confirmation redirects and runtime onboarding are verified.
 
 ## Visual chatbot builder
 

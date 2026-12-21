@@ -9,6 +9,7 @@ export type Project = {
   environment: string;
   role?: string;
   organization_id?: string;
+  runtime_required?: boolean;
 };
 export type Assistant = {
   id: string;

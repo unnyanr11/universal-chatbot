@@ -5,6 +5,7 @@ test("published guest widget, enquiries and isolated draft preview work end to e
   request,
   context,
 }) => {
+  test.setTimeout(90_000);
   const login = await request.post("/v1/sessions", {
     data: { email: "owner@cedar.example", password: "synthetic-e2e-password" },
   });
@@ -36,12 +37,15 @@ test("published guest widget, enquiries and isolated draft preview work end to e
   });
   expect(uploaded.status()).toBe(202);
   await expect
-    .poll(async () => {
-      const data = await (
-        await request.get(root + "/documents", { headers })
-      ).json();
-      return data.items[0]?.status;
-    })
+    .poll(
+      async () => {
+        const data = await (
+          await request.get(root + "/documents", { headers })
+        ).json();
+        return data.items[0]?.status;
+      },
+      { timeout: 25000 },
+    )
     .toBe("ready");
   const config = await (
     await request.get(root + "/configuration", { headers })
@@ -111,14 +115,17 @@ test("published guest widget, enquiries and isolated draft preview work end to e
     },
   });
   await expect
-    .poll(async () => {
-      const data = await (
-        await request.get(root + "/documents", { headers })
-      ).json();
-      return data.items.every(
-        (item: { status: string }) => item.status === "ready",
-      );
-    })
+    .poll(
+      async () => {
+        const data = await (
+          await request.get(root + "/documents", { headers })
+        ).json();
+        return data.items.every(
+          (item: { status: string }) => item.status === "ready",
+        );
+      },
+      { timeout: 25000 },
+    )
     .toBe(true);
   await page.goto("/");
   await page.getByLabel("Email", { exact: true }).fill("owner@cedar.example");

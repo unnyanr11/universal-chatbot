@@ -4,7 +4,7 @@ import { client, widget } from "../model";
 import { useResource, useTask } from "../features/shared";
 
 export function LoginScreen({ studio }: { studio: StudioState }) {
-  const registration = useResource<{ enabled: boolean }>(
+  const registration = useResource<{ enabled: boolean; own_runtime?: boolean }>(
     widget ? "" : "/v1/registration",
   );
   const [signingUp, setSigningUp] = useState(false);
@@ -74,7 +74,9 @@ export function LoginScreen({ studio }: { studio: StudioState }) {
         <h2>{signingUp ? "Create your workspace" : "Sign in to Studio"}</h2>
         <p className="muted">
           {signingUp
-            ? "Build your own chatbot with private documents and your own AI API key. We’ll email you to confirm your account."
+            ? registration.data?.own_runtime
+              ? "Create your workspace, connect your own chatbot hosting and AI credentials, and keep your business data in your infrastructure. We’ll email you to confirm your account."
+              : "Create a workspace with your own AI API key. We’ll email you to confirm your account."
             : "Sign in to manage your assistants, knowledge and website chat."}
         </p>
         {signingUp && (

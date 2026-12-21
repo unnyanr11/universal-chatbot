@@ -27,7 +27,6 @@ from .database import (
     OperationPolicy,
     Organization,
     Project,
-    PublicAccount,
     PublicWorkspace,
     Reminder,
     Reservation,
@@ -560,7 +559,11 @@ class OrganisationInput(BaseModel):
 
 @router.post("/organizations", status_code=201)
 def create_organization(body: OrganisationInput, session=Depends(identity), db=Depends(database)):
-    public_account = db.get(PublicAccount, session.user_id, with_for_update=True)
+    from .runtime_policy import public_account_policy
+
+    # Lock the user to serialize workspace quota checks for all account types.
+    db.get(User, session.user_id, with_for_update=True)
+    public_account = public_account_policy(db, session.user_id)
     if (
         public_account
         and db.scalar(
