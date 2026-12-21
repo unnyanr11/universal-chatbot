@@ -149,6 +149,7 @@ def test_automatic_answer_routing(setup, monkeypatch):
     assert result.json()["mode"] == "faq"
     assert result.json()["text"] == "[1] Nine to five."
     assert not calls
+    assert client.get(root + "/usage", headers=owner).json()["total_attempts"] == 0
     result = client.post(
         root + "/chat", headers=owner, json={"text": "Opening hours", "mode": "auto"}
     )

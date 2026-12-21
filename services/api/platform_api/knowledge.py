@@ -738,6 +738,7 @@ async def chat(
             + body.text
         )
         from .providers import resolve_provider
+        from .usage import reserve
 
         try:
             provider = resolve_provider(request, db, scope[0].id)
@@ -758,13 +759,19 @@ async def chat(
                     provider=provider,
                     mode=selected_mode,
                 )
+            assistant_id = scope[0].id
+            db.rollback()
+            reserve(request.app.state.sessions, assistant_id)
             async with asyncio.timeout(65):
                 generated = await provider.complete(prompt)
         except (ProviderUnavailable, TimeoutError) as exc:
             db.rollback()
             if body.mode != "auto":
                 raise HTTPException(
-                    503, exc.code if isinstance(exc, ProviderUnavailable) else "PROVIDER_TIMEOUT"
+                    429
+                    if isinstance(exc, ProviderUnavailable) and exc.code == "AI_DAILY_LIMIT_REACHED"
+                    else 503,
+                    exc.code if isinstance(exc, ProviderUnavailable) else "PROVIDER_TIMEOUT",
                 ) from None
             selected_mode = "extractive"
         else:

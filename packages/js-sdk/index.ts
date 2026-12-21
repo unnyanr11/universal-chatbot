@@ -39,6 +39,10 @@ export class ApiError extends Error {
         "Create and confirm your public account first, then sign in and accept the invitation.",
       USER_RUNTIME_REQUIRED:
         "This workspace uses your own chatbot server. Open your runtime to perform this action.",
+      AI_DAILY_LIMIT_REACHED:
+        "The daily AI request limit has been reached. Try source-based answers or wait until the limit resets.",
+      USAGE_REVISION_CHANGED:
+        "The AI request limit changed in another window. Refresh before saving.",
       OWN_AI_KEY_REQUIRED:
         "Connect your own AI service in Settings to use AI answers.",
       UPLOAD_LIMIT_2MB: "Choose a file smaller than 2 MB.",

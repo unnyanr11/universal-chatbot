@@ -237,13 +237,19 @@ def reset(revision: int, scope=Depends(assistant_scope), db=Depends(database)):
 
 @router.post("/assistants/{assistant_id}/provider/test")
 async def test(request: Request, scope=Depends(assistant_scope), db=Depends(database)):
+    from .usage import reserve
+
     manager(scope)
     try:
-        provider = resolve_provider(request, db, scope[0].id)
+        assistant_id = scope[0].id
+        provider = resolve_provider(request, db, assistant_id)
         db.rollback()
+        reserve(request.app.state.sessions, assistant_id)
         answer = await provider.complete("Reply with the single word Ready.")
         if not answer.strip():
             raise ProviderUnavailable(code="PROVIDER_RESPONSE_INVALID")
         return {"status": "available"}
     except ProviderUnavailable as exc:
-        raise HTTPException(503, exc.code) from None
+        raise HTTPException(
+            429 if exc.code == "AI_DAILY_LIMIT_REACHED" else 503, exc.code
+        ) from None

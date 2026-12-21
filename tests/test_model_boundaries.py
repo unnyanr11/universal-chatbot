@@ -36,6 +36,7 @@ def test_streaming_tokens_remain_provisional_until_validated(setup, monkeypatch)
     assert response.status_code == 200
     assert response.text.count("event: token") == 2
     assert "event: result" in response.text and '"generation_streaming": true' in response.text
+    assert client.get(f"/v1/assistants/{assistant}/usage", headers=h).json()["attempts_today"] == 1
     with app.state.sessions() as db:
         assert (
             db.scalars(select(Message).where(Message.role == "assistant")).one().text

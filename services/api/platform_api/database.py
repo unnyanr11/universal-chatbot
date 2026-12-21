@@ -4,7 +4,7 @@ import os
 import time
 from uuid import uuid4
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint, create_engine, event
+from sqlalchemy import BigInteger, ForeignKey, String, UniqueConstraint, create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import NullPool
@@ -395,6 +395,18 @@ class ChatAction(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     kind: Mapped[str]
     operation_id: Mapped[str] = mapped_column(default="")
+
+
+class AssistantUsage(Base):
+    __tablename__ = "assistant_usage"
+    assistant_id: Mapped[str] = mapped_column(
+        ForeignKey("assistants.id", ondelete="CASCADE"), primary_key=True
+    )
+    daily_limit: Mapped[int]
+    day: Mapped[int]
+    attempts: Mapped[int]
+    total_attempts: Mapped[int] = mapped_column(BigInteger)
+    revision: Mapped[int]
 
 
 class AssistantProvider(Base):

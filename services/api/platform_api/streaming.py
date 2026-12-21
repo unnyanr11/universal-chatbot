@@ -36,10 +36,12 @@ def chat_stream(
 
     async def events():
         from .database import Project
+        from .usage import reserve
 
         yield event("meta", {"conversation_id": conversation_id, "provisional": True})
         answer = ""
         try:
+            reserve(request.app.state.sessions, assistant_id)
             async with aclosing(
                 stream_completion(
                     provider if provider is not None else request.app.state.provider, prompt

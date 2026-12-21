@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { client } from "../model";
+import { UsageBudget } from "./UsageBudget";
 import { ErrorNotice, useResource, useTask } from "./shared";
 
 type Provider = { id: string; name: string; base_url: string };
@@ -317,6 +318,7 @@ export function ProviderSettings({
         </p>
       )}
       {result && <p role="status">{result}</p>}
+      <UsageBudget key={assistant} assistant={assistant} />
     </section>
   );
 }

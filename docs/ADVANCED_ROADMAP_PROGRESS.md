@@ -18,7 +18,7 @@ This release extends the existing no-code builder; it does not complete the full
 
 ## Deployment
 
-Run python -m platform_api.migrate (schema 13) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
+Run python -m platform_api.migrate (schema 14) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
 
 ## Second increment: indexed retrieval, website revision monitoring and answer routing
 
@@ -39,11 +39,18 @@ Public workspaces now default to external runtimes. The shared application retai
 - Optional `PLATFORM_MODE=control-plane` makes all workspaces external-only, prevents model initialization and starter document creation on fresh bootstrap, and limits the worker to once-per-minute expiry maintenance rather than polling heavy queues. Default runtime behavior remains unchanged for trusted workspaces. Set the same value on the API and worker.
 - Installer persists model-free and lexical-only choices across reruns, does not start Ollama unless local generation or embedding models are configured, and preserves existing model storage when stopping it. Docker end-to-end execution requires a real Docker host.
 
+## Fifth increment: runtime AI request budgets
+
+- Schema 14 adds one constant-size usage row per assistant, created lazily by its runtime. The default is 1,000 generation attempts per UTC day; owners/admins can set 0 (pause) through 100,000 from AI settings. Read-only dashboard shows current use, remaining attempts, lifetime attempts and next reset. Changing the limit does not reset usage.
+- Admission uses one atomic database upsert, committed before calling a model, shared across API processes and between normal generation, streaming and provider tests. Failed, cancelled and interrupted generation attempts are counted conservatively. Source passages and exact FAQ replies are not counted; automatic mode falls back to relevant passages when the limit is reached. Explicit AI requests report a limit error. Counters roll over lazily at midnight UTC, with no scheduled jobs or per-request logs.
+- This is an attempt cap, not token metering or a hard monetary budget. Embeddings, indexing, privileged deployment diagnostics and other applications using the same provider key are outside it. Provider-side spending caps are still recommended.
+- The central control plane and external-only workspaces cannot access these workload endpoints or spend from these counters. The schema upgrade creates the table but no usage records for those workspaces.
+
 ## Remaining roadmap
 
 - Actual semantic/pgvector or ANN indexing, database-native PostgreSQL FTS, cross-encoder reranking and broader multilingual/hallucination evaluation. The portable keyword index is implemented; PostgreSQL production benchmarking remains.
 - Recursive scheduled crawling, bulk document replacement, richer metadata, content diff filtering and authorised cloud connectors. Reviewed website revisions and per-page schedules are implemented.
-- Fully persisted unsaved drafts, generated templates, model discovery/multi-model routing, cost budgets, governed automatic improvement proposals.
+- Fully persisted unsaved drafts, generated templates, model discovery/multi-model routing, token and monetary cost budgets, governed automatic improvement proposals.
 - Free-form graph editor, new workflow nodes, approved external API and OAuth connectors; the current visual map reorders the existing forward sequence.
 - Native SDK distribution, vendor marketplace apps, messaging/voice integrations, realtime inbox, external calendars/CRM, notifications.
 - Production security, account recovery/MFA, backups with restore drills, monitored hosting and real external-service acceptance. These require implementation/testing/configuration, not merely interface labels.
