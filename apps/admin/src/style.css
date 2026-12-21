@@ -1398,3 +1398,28 @@ summary {
   border-color: var(--green);
   background: #e4eee7;
 }
+
+.website-sync {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.website-sync summary {
+  cursor: pointer;
+}
+.website-change pre {
+  max-height: 20rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.source-list article:has(.website-sync) {
+  flex-wrap: wrap;
+}
+.website-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+}
+.website-comparison section {
+  min-width: 0;
+}

@@ -64,7 +64,7 @@ function PublicChat() {
           setInfo(data);
           setMode(
             ["available", "configured"].includes(provider.status)
-              ? "model"
+              ? "auto"
               : "extractive",
           );
         }
@@ -282,6 +282,7 @@ function PublicChat() {
                   onChange={(event) => setMode(event.target.value)}
                 >
                   <option value="extractive">Source passages</option>
+                  <option value="auto">Automatic answers</option>
                   <option value="model">AI answers</option>
                 </select>
               )}

@@ -18,13 +18,21 @@ This release extends the existing no-code builder; it does not complete the full
 
 ## Deployment
 
-Run python -m platform_api.migrate (schema 11) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
+Run python -m platform_api.migrate (schema 12) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
+
+## Second increment: indexed retrieval, website revision monitoring and answer routing
+
+- Schema 12 adds a portable relational inverted keyword index (term postings and per-chunk length), website watches and archived-source markers. Retrieval still scopes the corpus before scoring. It loads complete passage text only for competitive candidates; old, not-yet-indexed chunks use the bounded BM25 fallback. Ingestion builds the postings transactionally, and the idle worker indexes existing ready chunks in batches of 32. Terms longer than 128 characters are excluded to keep index keys bounded. Both paths retain the 5,000 visible chunk cap.
+- Hybrid retrieval considers up to 20 lexical candidates and 20 semantic candidates before reciprocal rank fusion. Near-duplicate/overlapping evidence is suppressed before selecting four passages. Semantic vectors still use the existing bounded relational JSON scan, not pgvector or ANN; there is no cross-encoder reranker.
+- Opt-in daily or weekly monitoring for reviewed website imports. The worker uses the original same-host public HTTPS fetch policy. A changed page produces a review with current and detected text; approval queues a new immutable revision. Successful indexing retires the old source from drafts, but the live manifest remains unchanged until explicitly republished. Failed indexing leaves the original in use. Dismissed identical changes are not repeatedly presented. Legacy website imports can attach a watch by reviewing an unchanged URL again. Retained versions consume the existing source allowance; removing a source still redacts dependent historical answers. A running worker is required.
+- Automatic answer mode avoids model calls for exact, complete single-chunk structured FAQs when found in the evidence, uses the configured model for other supported questions, and falls back to sourced excerpts if inference is unavailable, times out, or returns invalid citation numbers. This mode returns a validated final result; explicit AI mode retains token streaming and explicit failure behavior. No automatic switching to other service accounts or providers is performed.
+- Synthetic SQLite benchmark: 1,000 chunks, median of seven warm runs with identical result lists; one local measurement was 167.08 ms unindexed versus 26.53 ms indexed (6.30×). Run `PYTHONPATH=services/api python scripts/benchmark_lexical.py` to repeat. This is a selective-query microbenchmark, not a production or PostgreSQL latency guarantee; index storage/write overhead and workload selectivity affect results.
 
 ## Remaining roadmap
 
-- Actual semantic/pgvector indexing, PostgreSQL FTS, reranking and broader multilingual/hallucination evaluation; no benchmark speedup is claimed.
-- Scheduled crawling/recrawl, document revisions/replacement, richer metadata and source synchronisation, authorised cloud connectors.
-- Fully persisted unsaved drafts, generated templates, model discovery/routing, cost budgets, governed automatic improvement proposals.
+- Actual semantic/pgvector or ANN indexing, database-native PostgreSQL FTS, cross-encoder reranking and broader multilingual/hallucination evaluation. The portable keyword index is implemented; PostgreSQL production benchmarking remains.
+- Recursive scheduled crawling, bulk document replacement, richer metadata, content diff filtering and authorised cloud connectors. Reviewed website revisions and per-page schedules are implemented.
+- Fully persisted unsaved drafts, generated templates, model discovery/multi-model routing, cost budgets, governed automatic improvement proposals.
 - Free-form graph editor, new workflow nodes, approved external API and OAuth connectors; the current visual map reorders the existing forward sequence.
 - Native SDK distribution, vendor marketplace apps, messaging/voice integrations, realtime inbox, external calendars/CRM, notifications.
 - Production security, account recovery/MFA, backups with restore drills, monitored hosting and real external-service acceptance. These require implementation/testing/configuration, not merely interface labels.

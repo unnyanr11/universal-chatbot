@@ -162,14 +162,22 @@ def run_once(sessions):
         if owned and document:
             document.status = "failed" if failure else "ready"
             document.error = failure or embedding_warning
-            for i, chunk in enumerate(chunks):
-                record = Chunk(document_id=claimed, ordinal=i, **chunk)
-                db.add(record)
-                if embeddings:
-                    db.flush()
-                    db.add(
-                        Embedding(chunk_id=record.id, model=model, vector=json.dumps(embeddings[i]))
-                    )
+            from .website_sync import finish_revision
+
+            finish_revision(db, document)
+            from .lexical import index_chunks
+
+            records = [
+                Chunk(document_id=claimed, ordinal=i, **chunk) for i, chunk in enumerate(chunks)
+            ]
+            db.add_all(records)
+            db.flush()
+            index_chunks(db, records)
+            if embeddings:
+                db.add_all(
+                    Embedding(chunk_id=record.id, model=model, vector=json.dumps(vector))
+                    for record, vector in zip(records, embeddings, strict=True)
+                )
     return True
 
 
@@ -191,8 +199,14 @@ def main():
 
             ingested = run_once(sessions)
             delivered = deliver_once(sessions)
-            if not ingested and not delivered:
-                time.sleep(1)
+            from .website_sync import check_once
+
+            checked = check_once(sessions)
+            if not ingested and not delivered and not checked:
+                from .lexical import backfill_once
+
+                if not backfill_once(sessions):
+                    time.sleep(1)
     except KeyboardInterrupt:
         pass
     finally:

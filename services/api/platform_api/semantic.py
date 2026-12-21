@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import re
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -10,6 +11,20 @@ from sqlalchemy import select
 from .database import Chunk, Document, Embedding
 from .inference import ProviderUnavailable, embed_texts
 from .retrieval_scope import visible_documents
+
+
+def diverse_passages(ranked, limit=4):
+    """Suppress duplicate and strongly overlapping chunks, preserving ranking order."""
+    result, seen = [], []
+    for passage in ranked:
+        words = set(re.findall(r"\w+", passage["text"].casefold()))
+        if not words or any(len(words & prior) / len(words | prior) >= 0.85 for prior in seen):
+            continue
+        result.append(passage)
+        seen.append(words)
+        if len(result) == limit:
+            break
+    return result
 
 
 async def semantic_retrieve(db, assistant_id, query, method, lexical, *, preview=False):
@@ -59,11 +74,11 @@ async def semantic_retrieve(db, assistant_id, query, method, lexical, *, preview
             )
     scored.sort(key=lambda p: p["score"], reverse=True)
     if method == "semantic":
-        return scored[:4]
+        return diverse_passages(scored[:20])
     # Reciprocal rank fusion uses ranks rather than mixing incompatible score scales.
     fused = {}
     for ranking in (scored[:20], lexical):
         for rank, passage in enumerate(ranking, 1):
             current = fused.setdefault(passage["chunk_id"], {**passage, "score": 0})
             current["score"] += 1 / (60 + rank)
-    return sorted(fused.values(), key=lambda p: p["score"], reverse=True)[:4]
+    return diverse_passages(sorted(fused.values(), key=lambda p: p["score"], reverse=True))

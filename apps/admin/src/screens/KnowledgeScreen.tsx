@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type StudioState } from "../useStudio";
 import { client } from "../model";
+import { WebsiteSync } from "../features/WebsiteSync";
 import { KnowledgeQuality } from "../features/KnowledgeQuality";
 import { type Citation } from "../../../../packages/js-sdk/index";
 export function KnowledgeScreen({
@@ -197,6 +198,13 @@ export function KnowledgeScreen({
                   </small>
                 </div>
                 <span className={"badge " + d.status}>{d.status}</span>
+                {d.website && (
+                  <WebsiteSync
+                    key={d.website.id}
+                    watch={d.website}
+                    studio={studio}
+                  />
+                )}
                 {d.status === "failed" && (
                   <button
                     disabled={busy}

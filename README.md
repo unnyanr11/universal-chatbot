@@ -125,7 +125,7 @@ The adapter limits active completions to one per API process, with 4,096 context
 
 ## Reproducible walkthrough
 
-1. **Knowledge:** upload approved information and watch queued → ready/failed with the worker running. Ask a sourced question, inspect its citation and compare retrieval methods in the debugger.
+1. **Knowledge:** upload approved information and watch queued → ready/failed with the worker running. Ask a sourced question, inspect its citation and compare retrieval methods in the debugger. For an imported website, enable daily or weekly change checks, review updates, then republish approved revisions. Indexed keyword retrieval is automatic; existing chunks are backfilled by the worker.
 2. **Settings:** save a draft and publish it. New sources stay outside the published manifest until republished. Restore a prior version; deleted sources do not reappear.
 3. **Chat:** type “Book an appointment.” Choose an exact service/date/time in the server-created card, review its policy and explicitly confirm. Refreshing/replaying the card cannot create another booking. Cancellation/rescheduling also require confirmation.
 4. **Calendars:** create staff and a managed service, edit policy and generate dates. Shared staff cannot be booked concurrently across services. Policy changes invalidate pending approvals; regenerate future availability afterward. Legacy demo slots remain a separate fixed-slot profile.

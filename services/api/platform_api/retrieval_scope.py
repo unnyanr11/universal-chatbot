@@ -4,7 +4,7 @@ import json
 
 from sqlalchemy import select, tuple_
 
-from .database import AssistantSettings, AssistantVersion, Document
+from .database import ArchivedDocument, AssistantSettings, AssistantVersion, Document
 
 
 def visible_documents(db, statement, assistant_id, *, preview=False):
@@ -23,4 +23,6 @@ def visible_documents(db, statement, assistant_id, *, preview=False):
             else []
         )
         statement = statement.where(tuple_(Document.id, Document.content_hash).in_(manifest))
+    else:
+        statement = statement.where(Document.id.not_in(select(ArchivedDocument.document_id)))
     return statement

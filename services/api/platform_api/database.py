@@ -497,3 +497,50 @@ class WebhookDelivery(Base):
     lease_until: Mapped[int] = mapped_column(default=0)
     lease_token: Mapped[str] = mapped_column(default="")
     error: Mapped[str] = mapped_column(default="")
+
+
+class ArchivedDocument(Base):
+    """Retired from drafts but retained for published snapshots and citations."""
+
+    __tablename__ = "archived_documents"
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class WebsiteWatch(Base):
+    __tablename__ = "website_watches"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), unique=True
+    )
+    url: Mapped[str]
+    interval_hours: Mapped[int] = mapped_column(default=0)
+    next_check: Mapped[int] = mapped_column(default=0, index=True)
+    checked_at: Mapped[int] = mapped_column(default=0)
+    lease: Mapped[str] = mapped_column(default="")
+    state: Mapped[str] = mapped_column(default="disabled")
+    pending_text: Mapped[str] = mapped_column(default="", deferred=True)
+    pending_title: Mapped[str] = mapped_column(default="")
+    pending_hash: Mapped[str] = mapped_column(default="")
+    dismissed_hash: Mapped[str] = mapped_column(default="")
+    replacement_id: Mapped[str | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), unique=True
+    )
+
+
+class ChunkLexical(Base):
+    __tablename__ = "chunk_lexical"
+    chunk_id: Mapped[str] = mapped_column(
+        ForeignKey("chunks.id", ondelete="CASCADE"), primary_key=True
+    )
+    length: Mapped[int]
+
+
+class ChunkTerm(Base):
+    __tablename__ = "chunk_terms"
+    term: Mapped[str] = mapped_column(primary_key=True)
+    chunk_id: Mapped[str] = mapped_column(
+        ForeignKey("chunks.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    frequency: Mapped[int]

@@ -16,11 +16,21 @@ export type Assistant = {
   welcome_message: string;
   status: string;
 };
+export type WebsiteWatch = {
+  id: string;
+  url: string;
+  interval_hours: number;
+  state: string;
+  checked_at: number;
+  pending_hash: string;
+  replacement_id: string | null;
+};
 export type Document = {
   id: string;
   title: string;
   status: string;
   error: string;
+  website?: WebsiteWatch | null;
 };
 export type Service = {
   id: string;

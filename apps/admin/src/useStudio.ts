@@ -314,7 +314,7 @@ export function useStudio() {
     setMessages((m) => [...m, { role: "user", text }]);
     controller.current = new AbortController();
     await action(async () => {
-      if (mode === "local" || mode === "model") {
+      if (mode === "local" || mode === "model" || mode === "auto") {
         setMessages((m) => [
           ...m,
           { role: "assistant", text: "", provisional: true, mode },

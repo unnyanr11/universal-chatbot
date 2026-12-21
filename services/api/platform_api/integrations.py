@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .context import assistant_scope, database, digest, identity, require_writer
 from .database import (
+    ArchivedDocument,
     Assistant,
     AssistantIntegration,
     AssistantSettings,
@@ -34,6 +35,7 @@ from .database import (
     User,
     VisitorIdentity,
     WebsiteReview,
+    WebsiteWatch,
     WidgetSession,
 )
 from .inference import ProviderUnavailable
@@ -478,6 +480,16 @@ def accept(
         )
     )
     if existing:
+        # Existing unchanged website imports can opt into monitoring after a fresh review.
+        if not db.get(ArchivedDocument, existing.id) and not db.scalar(
+            select(WebsiteWatch.id).where(WebsiteWatch.document_id == existing.id)
+        ):
+            db.add(WebsiteWatch(document_id=existing.id, url=row.url))
+            db.delete(row)
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
         return {"id": existing.id, "status": existing.status}
     document = Document(
         assistant_id=scope[0].id,
@@ -489,6 +501,7 @@ def accept(
     db.add(document)
     db.flush()
     db.add(Job(document_id=document.id))
+    db.add(WebsiteWatch(document_id=document.id, url=row.url))
     db.delete(row)
     audit(db, scope[0].project_id, session.user_id, "website_import_approved", document.id)
     db.commit()

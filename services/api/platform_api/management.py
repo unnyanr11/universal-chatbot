@@ -222,12 +222,14 @@ def publish(
     from .providers import metadata
 
     provider = metadata(request, db.get(AssistantProvider, assistant.id), db, assistant.id)
+    from .retrieval_scope import visible_documents
+
     knowledge = [
         {"id": d.id, "hash": d.content_hash}
         for d in db.scalars(
-            select(Document)
-            .where(Document.assistant_id == assistant.id, Document.status == "ready")
-            .order_by(Document.id)
+            visible_documents(db, select(Document), assistant.id, preview=True).order_by(
+                Document.id
+            )
         )
     ]
     if body.expected_document_ids is not None and sorted(body.expected_document_ids) != [

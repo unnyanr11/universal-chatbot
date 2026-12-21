@@ -41,6 +41,7 @@ export function ChatScreen({ studio }: { studio: StudioState }) {
             onChange={(e) => setMode(e.target.value)}
           >
             <option value="extractive">Source passages · no AI</option>
+            <option value="auto">Automatic · use AI when needed</option>
             <option value="model">AI · configured provider</option>
           </select>
           <select
@@ -52,6 +53,7 @@ export function ChatScreen({ studio }: { studio: StudioState }) {
             <option value="lexical">Lexical search</option>
             <option value="semantic">Semantic · local embeddings</option>
             <option value="hybrid">Hybrid · local embeddings</option>
+            <option value="auto">Automatic · hybrid when available</option>
           </select>
           <button disabled={busy} onClick={clearChat}>
             Clear

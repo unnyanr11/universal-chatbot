@@ -322,6 +322,9 @@ def create_app(database_url=None, provider=None):
     app.include_router(management_router)
     app.include_router(support_router)
     app.include_router(workflow_router)
+    from .website_sync import router as website_sync_router
+
+    app.include_router(website_sync_router)
     app.include_router(knowledge_router)
     app.include_router(booking_router)
     from pathlib import Path

@@ -18,10 +18,13 @@ from sqlalchemy.exc import IntegrityError
 from .context import assistant_scope, database, identity, require_writer, widget_active
 from .database import (
     AnswerFeedback,
+    ArchivedDocument,
     AssistantSettings,
     AssistantVersion,
     ChatAction,
     Chunk,
+    ChunkLexical,
+    ChunkTerm,
     Conversation,
     Document,
     Embedding,
@@ -33,60 +36,93 @@ from .database import (
     SupportNote,
     SupportTicket,
     UserMemory,
+    WebsiteWatch,
 )
 from .inference import ProviderUnavailable
+from .lexical import tokens
 from .retrieval_scope import visible_documents
 
 router = APIRouter(prefix="/v1")
-STOP = set(
-    "a an the is are was were do does what when where how which can i you your my of in to for and on it about".split()
-)
 
 
-def tokens(text):
-    return [t for t in re.findall(r"\w+", text.lower()) if len(t) > 1 and t not in STOP]
-
-
-def retrieve(db, assistant_id, query, *, preview=False):
+def retrieve(db, assistant_id, query, *, preview=False, limit=4):
     terms = set(tokens(query)[:64])
     if not terms:
         return []
-    rows = db.execute(
-        visible_documents(db, select(Chunk, Document).join(Document), assistant_id, preview=preview)
+    # Scope the corpus before looking up any postings. Old chunks remain searchable
+    # while the idle worker fills their index, without requiring a downtime migration.
+    corpus = (
+        visible_documents(
+            db,
+            select(
+                Chunk.id.label("chunk_id"),
+                Document.id.label("document_id"),
+                Document.title,
+                Chunk.page,
+                ChunkLexical.length,
+            )
+            .join(Document, Document.id == Chunk.document_id)
+            .outerjoin(ChunkLexical, ChunkLexical.chunk_id == Chunk.id),
+            assistant_id,
+            preview=preview,
+        )
         .order_by(Chunk.document_id, Chunk.ordinal, Chunk.id)
         .limit(5000)
-    ).all()
-    # BM25 over the bounded visible corpus, using document-length normalization.
-    lengths, counts = [], []
-    for chunk, _ in rows:
-        words = tokens(chunk.text)
-        lengths.append(len(words))
-        counts.append(Counter(word for word in words if word in terms))
-    average = max(1.0, sum(lengths) / max(1, len(lengths)))
-    frequencies = Counter(term for count in counts for term in count)
+        .subquery()
+    )
+    rows = db.execute(select(corpus)).all()
+    lengths = {row.chunk_id: row.length for row in rows}
+    counts = {}
+    for chunk_id, term, frequency in db.execute(
+        select(ChunkTerm.chunk_id, ChunkTerm.term, ChunkTerm.frequency)
+        .join(corpus, corpus.c.chunk_id == ChunkTerm.chunk_id)
+        .where(ChunkTerm.term.in_(terms), corpus.c.length.is_not(None))
+    ):
+        counts.setdefault(chunk_id, Counter())[term] = frequency
+    legacy = [chunk_id for chunk_id, length in lengths.items() if length is None]
+    for offset in range(0, len(legacy), 400):
+        for chunk_id, text in db.execute(
+            select(Chunk.id, Chunk.text).where(Chunk.id.in_(legacy[offset : offset + 400]))
+        ):
+            words = tokens(text)
+            lengths[chunk_id] = len(words)
+            counts[chunk_id] = Counter(word for word in words if word in terms)
+    average = max(1.0, sum(length or 0 for length in lengths.values()) / max(1, len(rows)))
+    frequencies = Counter(term for count in counts.values() for term in count)
+    idf = {
+        term: math.log(1 + (len(rows) - frequency + 0.5) / (frequency + 0.5))
+        for term, frequency in frequencies.items()
+    }
     scored = []
-    for (chunk, doc), count, length in zip(rows, counts, lengths, strict=True):
-        normalization = 1.2 * (0.25 + 0.75 * length / average)
+    for row in rows:
+        count = counts.get(row.chunk_id)
+        if not count:
+            continue
+        normalization = 1.2 * (0.25 + 0.75 * lengths[row.chunk_id] / average)
         score = sum(
-            math.log(1 + (len(rows) - frequencies[term] + 0.5) / (frequencies[term] + 0.5))
-            * count[term]
-            * 2.2
-            / (count[term] + normalization)
-            for term in sorted(terms)
-            if term in count
+            idf[term] * count[term] * 2.2 / (count[term] + normalization) for term in sorted(count)
         )
-        if score > 0:
-            scored.append(
-                {
-                    "chunk_id": chunk.id,
-                    "document_id": doc.id,
-                    "title": doc.title,
-                    "page": chunk.page,
-                    "text": chunk.text,
-                    "score": round(score, 4),
-                }
-            )
-    return sorted(scored, key=lambda x: x["score"], reverse=True)[:4]
+        scored.append(
+            {
+                "chunk_id": row.chunk_id,
+                "document_id": row.document_id,
+                "title": row.title,
+                "page": row.page,
+                "score": round(score, 4),
+            }
+        )
+    ranked = sorted(scored, key=lambda x: x["score"], reverse=True)[: max(limit, 20)]
+    texts = dict(
+        db.execute(
+            select(Chunk.id, Chunk.text).where(Chunk.id.in_([p["chunk_id"] for p in ranked]))
+        ).all()
+    )
+    ranked = [{**p, "text": texts[p["chunk_id"]]} for p in ranked if p["chunk_id"] in texts]
+    if limit > 4:
+        return ranked[:limit]
+    from .semantic import diverse_passages
+
+    return diverse_passages(ranked, limit)
 
 
 def citations(db, ids, assistant_id):
@@ -115,7 +151,7 @@ class ChatInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = None
-    mode: str = Field(default="extractive", pattern="^(extractive|local|model)$")
+    mode: str = Field(default="extractive", pattern="^(extractive|local|model|auto)$")
     retrieval: str = Field(default="lexical", pattern="^(lexical|semantic|hybrid|auto)$")
 
 
@@ -182,15 +218,26 @@ async def upload(file: UploadFile, scope=Depends(assistant_scope), db=Depends(da
 
 @router.get("/assistants/{assistant_id}/documents")
 def documents(scope=Depends(assistant_scope), db=Depends(database)):
+    from .website_sync import watch_info
+
+    rows = db.execute(
+        select(Document, ArchivedDocument.document_id, WebsiteWatch)
+        .outerjoin(ArchivedDocument, ArchivedDocument.document_id == Document.id)
+        .outerjoin(WebsiteWatch, WebsiteWatch.document_id == Document.id)
+        .where(Document.assistant_id == scope[0].id)
+        .order_by(Document.created_at, Document.id)
+        .limit(100)
+    ).all()
     return {
         "items": [
-            {"id": d.id, "title": d.title, "status": d.status, "error": d.error}
-            for d in db.scalars(
-                select(Document)
-                .where(Document.assistant_id == scope[0].id)
-                .order_by(Document.created_at)
-                .limit(100)
-            )
+            {
+                "id": d.id,
+                "title": d.title,
+                "status": "archived" if archived else d.status,
+                "error": d.error,
+                "website": watch_info(watch) if watch else None,
+            }
+            for d, archived, watch in rows
         ]
     }
 
@@ -249,14 +296,26 @@ async def search(
 ):
     if len(q) > 4000:
         raise HTTPException(422, "QUERY_TOO_LONG")
-    if method not in {"lexical", "semantic", "hybrid"}:
+    if method not in {"lexical", "semantic", "hybrid", "auto"}:
         raise HTTPException(422, "UNKNOWN_RETRIEVAL_METHOD")
-    passages = retrieve(db, scope[0].id, q)
-    if method != "lexical":
-        from .semantic import semantic_retrieve
+    use_hybrid = method == "hybrid" or (method == "auto" and bool(os.getenv("OLLAMA_EMBED_MODEL")))
+    passages = retrieve(db, scope[0].id, q, limit=20 if use_hybrid else 4)
+    used_method = "lexical"
+    if method == "semantic" or use_hybrid:
+        from .semantic import diverse_passages, semantic_retrieve
 
-        passages = await semantic_retrieve(db, scope[0].id, q, method, passages)
-    return {"method": method, "items": passages}
+        used_method = "hybrid" if use_hybrid else method
+        try:
+            passages = await semantic_retrieve(db, scope[0].id, q, used_method, passages)
+        except HTTPException as exc:
+            if method != "auto" or exc.detail not in {
+                "LOCAL_EMBEDDINGS_UNAVAILABLE",
+                "SEMANTIC_INDEX_NOT_READY",
+            }:
+                raise
+            used_method = "lexical"
+            passages = diverse_passages(passages)
+    return {"method": used_method, "items": passages}
 
 
 class EvaluationCase(BaseModel):
@@ -351,7 +410,10 @@ def knowledge_health(scope=Depends(assistant_scope), db=Depends(database)):
     statuses = dict(
         db.execute(
             select(Document.status, func.count())
-            .where(Document.assistant_id == assistant_id)
+            .where(
+                Document.assistant_id == assistant_id,
+                Document.id.not_in(select(ArchivedDocument.document_id)),
+            )
             .group_by(Document.status)
         ).all()
     )
@@ -563,7 +625,13 @@ async def chat(
         retrieval_query = previous_user[:500] + " " + body.text
     widget_session = db.get(WidgetSession, session_digest)
     preview_mode = bool(widget_session and widget_session.preview)
-    evidence = retrieve(db, scope[0].id, retrieval_query, preview=preview_mode)
+    evidence = retrieve(
+        db,
+        scope[0].id,
+        retrieval_query,
+        preview=preview_mode,
+        limit=20 if body.retrieval in {"hybrid", "auto"} and os.getenv("OLLAMA_EMBED_MODEL") else 4,
+    )
     if body.retrieval != "lexical":
         from .semantic import semantic_retrieve
 
@@ -583,12 +651,44 @@ async def chat(
                     "SEMANTIC_INDEX_NOT_READY",
                 }:
                     raise
+    from .semantic import diverse_passages
+
+    evidence = diverse_passages(evidence, 4)
     answer = "I don't have enough information in the approved sources to answer that. Try adding a source or rephrasing your question."
     if evidence:
         answer = "Relevant passages from your sources:\n\n" + "\n\n".join(
             f"[{i}] {item['text']}" for i, item in enumerate(evidence, 1)
         )
-    if evidence and body.mode in {"local", "model"}:
+    selected_mode = body.mode
+    if body.mode == "auto":
+        selected_mode = "extractive"
+
+        # Direct FAQ answers save generation calls without guessing answers from
+        # merely similar questions. Only a complete single-chunk structured FAQ qualifies.
+        def normalize(value):
+            return " ".join(re.findall(r"\w+", value.casefold()))
+
+        matches = []
+        for item in evidence:
+            if not item["title"].startswith("FAQ - "):
+                continue
+            match = re.fullmatch(r"Question: ([^\n]+)\nAnswer: (.+)", item["text"], re.S)
+            if match and normalize(match[1]) == normalize(body.text):
+                matches.append((item, match[2]))
+        if len(matches) == 1:
+            item, exact_answer = matches[0]
+            if (
+                db.scalar(
+                    select(func.count())
+                    .select_from(Chunk)
+                    .where(Chunk.document_id == item["document_id"])
+                )
+                == 1
+            ):
+                answer, evidence, selected_mode = "[1] " + exact_answer, [item], "faq"
+        if evidence and selected_mode != "faq":
+            selected_mode = "model"
+    if evidence and selected_mode in {"local", "model"}:
         settings = db.get(AssistantSettings, scope[0].id)
         config = json.loads(settings.configuration) if settings else {}
         if settings and settings.published_version and not preview_mode:
@@ -641,37 +741,41 @@ async def chat(
 
         try:
             provider = resolve_provider(request, db, scope[0].id)
-        except ProviderUnavailable as exc:
-            raise HTTPException(503, exc.code) from None
-        if "text/event-stream" in request.headers.get("accept", ""):
-            from .streaming import chat_stream
+            # Automatic answers are delivered as a validated final result so an
+            # unavailable provider can fall back without exposing partial text.
+            if body.mode != "auto" and "text/event-stream" in request.headers.get("accept", ""):
+                from .streaming import chat_stream
 
-            db.rollback()
-            return chat_stream(
-                request,
-                scope[0],
-                session,
-                conversation_id,
-                body.text,
-                evidence,
-                prompt,
-                provider=provider,
-                mode=body.mode,
-            )
-        try:
+                db.rollback()
+                return chat_stream(
+                    request,
+                    scope[0],
+                    session,
+                    conversation_id,
+                    body.text,
+                    evidence,
+                    prompt,
+                    provider=provider,
+                    mode=selected_mode,
+                )
             async with asyncio.timeout(65):
-                answer = await provider.complete(prompt)
-        except ProviderUnavailable as exc:
+                generated = await provider.complete(prompt)
+        except (ProviderUnavailable, TimeoutError) as exc:
             db.rollback()
-            raise HTTPException(503, exc.code) from None
-        except TimeoutError:
-            db.rollback()
-            raise HTTPException(503, "PROVIDER_TIMEOUT") from None
-        # Unsupported citation numbers never become source links. Generation remains fallible.
-        numbers = [int(n) for n in re.findall(r"\[(\d+)\]", answer)]
-        if not numbers or any(n < 1 or n > len(evidence) for n in numbers):
-            answer = "The model did not return valid citations. Please use source passage mode."
-            evidence = []
+            if body.mode != "auto":
+                raise HTTPException(
+                    503, exc.code if isinstance(exc, ProviderUnavailable) else "PROVIDER_TIMEOUT"
+                ) from None
+            selected_mode = "extractive"
+        else:
+            numbers = [int(n) for n in re.findall(r"\[(\d+)\]", generated)]
+            if numbers and all(1 <= n <= len(evidence) for n in numbers):
+                answer = generated
+            elif body.mode == "auto":
+                selected_mode = "extractive"
+            else:
+                answer = "The model did not return valid citations. Please use source passage mode."
+                evidence = []
     # Recheck source existence after awaiting inference and before returning content.
     db.rollback()  # End the read snapshot before checking deletion/handoff after inference.
     current_session = db.get(Session, session_digest)
@@ -710,7 +814,7 @@ async def chat(
         "conversation_id": conversation_id,
         "text": answer,
         "citations": active,
-        "mode": body.mode,
+        "mode": selected_mode,
         "generation_streaming": False,
     }
     # SSE delivers validated final response, never arbitrary generated controls/HTML.
