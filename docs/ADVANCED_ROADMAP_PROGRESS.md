@@ -18,7 +18,7 @@ This release extends the existing no-code builder; it does not complete the full
 
 ## Deployment
 
-Run python -m platform_api.migrate (schema 14) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
+Run python -m platform_api.migrate (schema 15) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
 
 ## Second increment: indexed retrieval, website revision monitoring and answer routing
 
@@ -53,11 +53,18 @@ Public workspaces now default to external runtimes. The shared application retai
 - Cache hits skip generation admission and provider requests. They still perform retrieval and normal conversation persistence and remain subject to widget message limits. The owner can disable reuse in assistant settings and publish the change. The default is enabled for published versions, including older versions that lack the field.
 - This is conservative exact-match reuse, not semantic similarity caching, cross-visitor sharing, factual entailment validation or distributed request coalescing. Workers and restarts do not share caches; deployment diagnostics and embeddings are unaffected.
 
+## Seventh increment: owner-configured model failover
+
+- Schema 15 adds an optional single backup provider record per assistant. Owners/admins can connect, test, edit and disconnect it from the AI settings. It uses the existing endpoint allowlist, explicit cloud disclosure consent and independently encrypted credentials bound to the assistant and backup slot. It never inherits the primary or deployment key. External-only workspaces and the central control plane cannot use these routes.
+- Automatic mode attempts the primary first. Only an eligible availability, rate-limit, timeout, unconfigured or generic local inference failure triggers a single backup attempt. Authentication failures, invalid provider output, request rejection and exhausted budgets do not trigger fallback. Explicit AI mode/streaming, diagnostics, FAQs, cached answers, and source-only replies do not route to a backup. Saving the connection enables failover immediately; disconnecting disables it.
+- With a backup configured, the primary inference deadline is 35 seconds within the existing 65-second combined deadline. Each admitted attempt and standalone connection test counts against the same runtime daily quota; both providers may charge even if one times out. There are no parallel speculative requests or provider retries. The backup is resolved only after a qualifying failure, with fresh session, membership, workspace policy, source visibility, conversation, support handoff and configuration checks.
+- Backup responses use the same citation validation and source access checks as primary responses and are not inserted into the primary answer cache. If neither model can answer, automatic mode uses approved source passages (or a retry notice when access/knowledge changed). This is bounded failover, not automatic model benchmarking, prompt-complexity classification, price-aware routing or a monetary budget.
+
 ## Remaining roadmap
 
 - Actual semantic/pgvector or ANN indexing, database-native PostgreSQL FTS, cross-encoder reranking and broader multilingual/hallucination evaluation. The portable keyword index is implemented; PostgreSQL production benchmarking remains.
 - Recursive scheduled crawling, bulk document replacement, richer metadata, content diff filtering and authorised cloud connectors. Reviewed website revisions and per-page schedules are implemented.
-- Fully persisted unsaved drafts, generated templates, model discovery/multi-model routing, token and monetary cost budgets, governed automatic improvement proposals.
+- Fully persisted unsaved drafts, generated templates, model discovery, quality/price-aware routing, token and monetary cost budgets, governed automatic improvement proposals.
 - Free-form graph editor, new workflow nodes, approved external API and OAuth connectors; the current visual map reorders the existing forward sequence.
 - Native SDK distribution, vendor marketplace apps, messaging/voice integrations, realtime inbox, external calendars/CRM, notifications.
 - Production security, account recovery/MFA, backups with restore drills, monitored hosting and real external-service acceptance. These require implementation/testing/configuration, not merely interface labels.

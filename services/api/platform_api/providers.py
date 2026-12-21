@@ -11,7 +11,13 @@ from sqlalchemy.exc import IntegrityError
 
 from .cloud import PRESETS, CloudProvider, endpoint
 from .context import assistant_scope, database, identity
-from .database import Assistant, AssistantProvider, Project, PublicWorkspace
+from .database import (
+    Assistant,
+    AssistantBackupProvider,
+    AssistantProvider,
+    Project,
+    PublicWorkspace,
+)
 from .inference import OllamaProvider, ProviderUnavailable
 
 router = APIRouter(prefix="/v1")
@@ -40,14 +46,26 @@ def open_secret(context, encrypted):
         raise ProviderUnavailable(code="PROVIDER_SECRET_KEY_UNAVAILABLE") from None
 
 
+def secret_scope(assistant_id, backup=False):
+    return assistant_id + ":backup" if backup else assistant_id
+
+
 def unseal(row):
-    return open_secret(row.assistant_id, row.encrypted_key)
+    return open_secret(
+        secret_scope(row.assistant_id, isinstance(row, AssistantBackupProvider)), row.encrypted_key
+    )
 
 
 def resolve_provider(request, db, assistant_id):
     row = db.get(AssistantProvider, assistant_id)
     if not row:
         return default_provider(request, db, assistant_id)
+    if row.provider == "ollama" and requires_own_key(db, assistant_id):
+        raise ProviderUnavailable(code="OWN_AI_KEY_REQUIRED")
+    return provider_from_row(request, row)
+
+
+def provider_from_row(request, row):
     if row.provider == "ollama":
         provider = OllamaProvider(os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"), row.model)
         provider._gate = request.app.state.inference_gate
@@ -79,8 +97,8 @@ def default_provider(request, db, assistant_id):
     )
 
 
-def metadata(request, row, db, assistant_id):
-    default = default_provider(request, db, assistant_id)
+def metadata(request, row, db, assistant_id, *, backup=False):
+    default = None if backup else default_provider(request, db, assistant_id)
     return {
         "provider": row.provider if row else getattr(default, "name", "ollama"),
         "model": row.model if row else getattr(default, "model", ""),
@@ -149,11 +167,16 @@ async def status(request: Request, scope=Depends(assistant_scope), db=Depends(da
 def save(
     body: ProviderInput, request: Request, scope=Depends(assistant_scope), db=Depends(database)
 ):
+    return save_slot(body, request, scope, db, AssistantProvider)
+
+
+def save_slot(body, request, scope, db, record):
     manager(scope)
     assistant_id = scope[0].id
+    backup = record is AssistantBackupProvider
     if requires_own_key(db, assistant_id) and body.provider == "ollama":
         raise HTTPException(403, "OWN_AI_KEY_REQUIRED")
-    row = db.get(AssistantProvider, assistant_id)
+    row = db.get(record, assistant_id)
     if body.revision != (row.revision if row else 0):
         raise HTTPException(409, "PROVIDER_REVISION_CHANGED")
     values = {
@@ -182,7 +205,7 @@ def save(
             ):
                 raise HTTPException(422, "PROVIDER_KEY_INVALID")
             try:
-                values["encrypted_key"] = seal(assistant_id, secret)
+                values["encrypted_key"] = seal(secret_scope(assistant_id, backup), secret)
             except ProviderUnavailable as exc:
                 raise HTTPException(503, exc.code) from None
         elif (
@@ -197,52 +220,78 @@ def save(
     try:
         if row:
             changed = db.execute(
-                update(AssistantProvider)
+                update(record)
                 .where(
-                    AssistantProvider.assistant_id == assistant_id,
-                    AssistantProvider.revision == body.revision,
+                    record.assistant_id == assistant_id,
+                    record.revision == body.revision,
                 )
                 .values(**values)
             )
             if changed.rowcount != 1:
                 raise HTTPException(409, "PROVIDER_REVISION_CHANGED")
         else:
-            db.add(AssistantProvider(assistant_id=assistant_id, **values))
+            db.add(record(assistant_id=assistant_id, **values))
         from .management import audit
 
-        audit(db, scope[0].project_id, scope[1].user_id, "provider_configured", assistant_id)
+        audit(
+            db,
+            scope[0].project_id,
+            scope[1].user_id,
+            "backup_provider_configured" if backup else "provider_configured",
+            assistant_id,
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "PROVIDER_REVISION_CHANGED") from None
     db.expire_all()
-    return metadata(request, db.get(AssistantProvider, assistant_id), db, assistant_id)
+    return metadata(request, db.get(record, assistant_id), db, assistant_id, backup=backup)
 
 
 @router.delete("/assistants/{assistant_id}/provider", status_code=204)
 def reset(revision: int, scope=Depends(assistant_scope), db=Depends(database)):
+    return reset_slot(revision, scope, db, AssistantProvider)
+
+
+def reset_slot(revision, scope, db, record):
     manager(scope)
     result = db.execute(
-        delete(AssistantProvider).where(
-            AssistantProvider.assistant_id == scope[0].id, AssistantProvider.revision == revision
-        )
+        delete(record).where(record.assistant_id == scope[0].id, record.revision == revision)
     )
     if result.rowcount != 1:
         raise HTTPException(409, "PROVIDER_REVISION_CHANGED")
     from .management import audit
 
-    audit(db, scope[0].project_id, scope[1].user_id, "provider_reset", scope[0].id)
+    audit(
+        db,
+        scope[0].project_id,
+        scope[1].user_id,
+        "backup_provider_reset" if record is AssistantBackupProvider else "provider_reset",
+        scope[0].id,
+    )
     db.commit()
 
 
 @router.post("/assistants/{assistant_id}/provider/test")
 async def test(request: Request, scope=Depends(assistant_scope), db=Depends(database)):
+    return await test_slot(request, scope, db, backup=False)
+
+
+async def test_slot(request, scope, db, *, backup):
     from .usage import reserve
 
     manager(scope)
     try:
         assistant_id = scope[0].id
-        provider = resolve_provider(request, db, assistant_id)
+        if backup:
+            row = db.get(AssistantBackupProvider, assistant_id)
+            if row is None:
+                raise HTTPException(409, "BACKUP_NOT_CONFIGURED")
+            if row.provider == "ollama" and requires_own_key(db, assistant_id):
+                raise HTTPException(403, "OWN_AI_KEY_REQUIRED")
+            provider = provider_from_row(request, row)
+        else:
+            provider = resolve_provider(request, db, assistant_id)
         db.rollback()
         reserve(request.app.state.sessions, assistant_id)
         answer = await provider.complete("Reply with the single word Ready.")
@@ -253,3 +302,30 @@ async def test(request: Request, scope=Depends(assistant_scope), db=Depends(data
         raise HTTPException(
             429 if exc.code == "AI_DAILY_LIMIT_REACHED" else 503, exc.code
         ) from None
+
+
+@router.get("/assistants/{assistant_id}/provider/backup")
+def backup_configuration(request: Request, scope=Depends(assistant_scope), db=Depends(database)):
+    return {
+        **metadata(
+            request, db.get(AssistantBackupProvider, scope[0].id), db, scope[0].id, backup=True
+        ),
+        "can_manage": scope[1].role in {"owner", "administrator"},
+    }
+
+
+@router.put("/assistants/{assistant_id}/provider/backup")
+def backup_save(
+    body: ProviderInput, request: Request, scope=Depends(assistant_scope), db=Depends(database)
+):
+    return save_slot(body, request, scope, db, AssistantBackupProvider)
+
+
+@router.delete("/assistants/{assistant_id}/provider/backup", status_code=204)
+def backup_reset(revision: int, scope=Depends(assistant_scope), db=Depends(database)):
+    return reset_slot(revision, scope, db, AssistantBackupProvider)
+
+
+@router.post("/assistants/{assistant_id}/provider/backup/test")
+async def backup_test(request: Request, scope=Depends(assistant_scope), db=Depends(database)):
+    return await test_slot(request, scope, db, backup=True)

@@ -29,7 +29,7 @@ This is a deliberate change in the default hosting model. Central chat/widget/wo
 
 ## Operator rollout
 
-- Back up the database and run `python -m platform_api.migrate` (schema 14).
+- Back up the database and run `python -m platform_api.migrate` (schema 15).
 - Deploy the API and frontend, and restart the worker using the **same** policy. Leave `PUBLIC_WORKSPACE_RUNTIME=external` (default). The compatibility value `managed` deliberately allows older public-hosted behavior and should be used only if the operator accepts its resource costs.
 - Operator/bootstrap trusted workspaces continue to use the existing hosted functions. Public workspace endpoints fail closed, including newly added endpoints that are not on the control-plane allowlist. Explicit invitations to a trusted workspace still grant the permissions of that trusted workspace.
 - The worker excludes public documents, source backfill, website watches, reminder delivery and webhook deliveries from claims. Existing queued tasks remain retained rather than silently marked successful or deleted. Restart both processes together so older running workers do not continue offloaded jobs. Idle polling backs off to 15 seconds and routine expiry cleanup runs roughly every minute.
@@ -60,3 +60,7 @@ These setup options control compute, not provider pricing, and do not guarantee 
 ### Repeated AI answers
 
 Published assistants default to exact, same-user automatic answer reuse. The user-owned runtime holds a bounded in-memory index of saved message IDs for up to ten minutes. It has no separate cache service or central database writes. Owners may switch reuse off in assistant configuration and publish that change. New conversations still save their own messages; deleted originals, changed publications and source redaction invalidate reuse.
+
+### Backup AI connection
+
+After migrating to schema 15, open Settings → Optional backup AI model. Select a model and save your own connection credentials. Cloud connections require separate consent because the backup may receive the same question and source context. Saving activates failover for Automatic mode; disconnect the backup to revert to primary-only generation. Both attempts and each connection test consume the existing daily AI allowance. Failed requests may still be billed by providers; connect only services on your own runtime and account. No backup credentials or inference traffic go through the external-only portal.

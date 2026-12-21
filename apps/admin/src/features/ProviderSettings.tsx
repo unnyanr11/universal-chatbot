@@ -24,7 +24,37 @@ export function ProviderSettings({
   assistant: string;
   onChanged: () => void;
 }) {
-  const root = `/v1/assistants/${assistant}/provider`;
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <ProviderConnection assistant={assistant} onChanged={onChanged} />
+      <details
+        className="panel"
+        onToggle={(event) => setExpanded(event.currentTarget.open)}
+      >
+        <summary>Optional backup AI model</summary>
+        {expanded && (
+          <ProviderConnection
+            assistant={assistant}
+            onChanged={onChanged}
+            backup
+          />
+        )}
+      </details>
+    </>
+  );
+}
+
+function ProviderConnection({
+  assistant,
+  onChanged,
+  backup = false,
+}: {
+  assistant: string;
+  onChanged: () => void;
+  backup?: boolean;
+}) {
+  const root = `/v1/assistants/${assistant}/provider${backup ? "/backup" : ""}`;
   const [tick, setTick] = useState(0);
   const saved = useResource<Configuration>(root, tick);
   const catalog = useResource<{
@@ -91,27 +121,39 @@ export function ProviderSettings({
     });
   }
   return (
-    <section className="panel">
-      <h2>Connect your AI service</h2>
-      <p className="muted">
-        Choose a service, enter the model name and API key from that account,
-        then save and test the connection. Your API key stays private on the
-        server.
-      </p>
-      <ol>
-        <li>
-          Choose the AI service you already use, or skip this step to answer
-          from uploaded sources only.
-        </li>
-        <li>
-          In that service's developer dashboard, create an API key and copy the
-          exact model ID.
-        </li>
-        <li>
-          Paste both below, allow the service to receive the relevant chat
-          context, then save and test.
-        </li>
-      </ol>
+    <section className={backup ? "" : "panel"}>
+      <h2>{backup ? "Backup AI connection" : "Connect your AI service"}</h2>
+      {backup ? (
+        <p className="muted">
+          Save a separate model to try once when the primary is unavailable,
+          rate limited or too slow in Automatic mode. Both attempts use your
+          daily AI allowance and may incur charges. Saving activates the backup
+          immediately; disconnect it to turn failover off. With a backup, the
+          primary gets up to 35 seconds within a 65-second total deadline.
+        </p>
+      ) : (
+        <>
+          <p className="muted">
+            Choose a service, enter the model name and API key from that
+            account, then save and test the connection. Your API key stays
+            private on the server.
+          </p>
+          <ol>
+            <li>
+              Choose the AI service you already use, or skip this step to answer
+              from uploaded sources only.
+            </li>
+            <li>
+              In that service's developer dashboard, create an API key and copy
+              the exact model ID.
+            </li>
+            <li>
+              Paste both below, allow the service to receive the relevant chat
+              context, then save and test.
+            </li>
+          </ol>
+        </>
+      )}
       <ErrorNotice error={job.error || saved.error} />
       {!draft.can_manage && (
         <p>
@@ -123,7 +165,7 @@ export function ProviderSettings({
         <label>
           Provider
           <select
-            aria-label="AI provider"
+            aria-label={backup ? "Backup AI provider" : "AI provider"}
             disabled={disabled}
             value={draft.provider}
             onChange={(e) => {
@@ -161,7 +203,7 @@ export function ProviderSettings({
         <label>
           Model ID
           <input
-            aria-label="Provider model ID"
+            aria-label={backup ? "Backup model ID" : "Provider model ID"}
             value={draft.model}
             disabled={disabled}
             placeholder="Exact model ID from your provider account"
@@ -173,7 +215,9 @@ export function ProviderSettings({
             <label>
               Approved endpoint
               <select
-                aria-label="Provider endpoint"
+                aria-label={
+                  backup ? "Backup provider endpoint" : "Provider endpoint"
+                }
                 value={draft.base_url}
                 disabled={disabled}
                 onChange={(e) =>
@@ -212,7 +256,9 @@ export function ProviderSettings({
             <label>
               API key
               <input
-                aria-label="Provider API key"
+                aria-label={
+                  backup ? "Backup provider API key" : "Provider API key"
+                }
                 type="password"
                 autoComplete="new-password"
                 value={key}
@@ -254,13 +300,17 @@ export function ProviderSettings({
         </label>
       )}
       <p className="fine">
-        {draft.requires_own_key
-          ? "This workspace uses your own AI account. Connect a service to generate AI answers; source-based answers work without one."
-          : draft.inherited
-            ? "Using the deployment default. Save a separate key to override it for this assistant."
-            : "Assistant override active. These operational credentials are separate from published content versions."}
+        {backup
+          ? draft.inherited
+            ? "No backup connected. Automatic mode uses the primary model or source passages."
+            : "Backup connected. This separate connection never inherits the deployment AI key."
+          : draft.requires_own_key
+            ? "This workspace uses your own AI account. Connect a service to generate AI answers; source-based answers work without one."
+            : draft.inherited
+              ? "Using the deployment default. Save a separate key to override it for this assistant."
+              : "Assistant override active. These operational credentials are separate from published content versions."}
       </p>
-      {!draft.requires_own_key && (
+      {!backup && !draft.requires_own_key && (
         <p className="fine">
           Already using a working hosting default? You don’t need to enter
           another key. Use “Test saved provider” to check it. A test sends a
@@ -275,10 +325,10 @@ export function ProviderSettings({
       )}
       <div className="button-row">
         <button disabled={disabled || invalid} onClick={save}>
-          Save AI provider
+          {backup ? "Save backup provider" : "Save AI provider"}
         </button>
         <button
-          disabled={disabled || unsaved}
+          disabled={disabled || unsaved || (backup && draft.inherited)}
           onClick={() =>
             job.task(async () => {
               setResult("");
@@ -290,7 +340,7 @@ export function ProviderSettings({
             })
           }
         >
-          Test saved provider
+          {backup ? "Test saved backup" : "Test saved provider"}
         </button>
         <button
           disabled={disabled || draft.inherited}
@@ -301,14 +351,20 @@ export function ProviderSettings({
               });
               setTick((value) => value + 1);
               setKey("");
-              setResult("Deployment default restored.");
+              setResult(
+                backup
+                  ? "Backup disconnected."
+                  : "Deployment default restored.",
+              );
               onChanged();
             })
           }
         >
-          {draft.requires_own_key
-            ? "Disconnect AI service"
-            : "Use deployment default"}
+          {backup
+            ? "Disconnect backup"
+            : draft.requires_own_key
+              ? "Disconnect AI service"
+              : "Use deployment default"}
         </button>
       </div>
       {unsaved && (
@@ -318,7 +374,7 @@ export function ProviderSettings({
         </p>
       )}
       {result && <p role="status">{result}</p>}
-      <UsageBudget key={assistant} assistant={assistant} />
+      {!backup && <UsageBudget key={assistant} assistant={assistant} />}
     </section>
   );
 }

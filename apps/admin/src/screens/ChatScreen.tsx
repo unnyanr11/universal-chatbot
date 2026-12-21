@@ -102,7 +102,9 @@ export function ChatScreen({ studio }: { studio: StudioState }) {
                             ? "SOURCE PASSAGES"
                             : m.mode === "cached"
                               ? "REUSED AI ANSWER · CHECK SOURCES"
-                              : "ASSISTANT · CHECK SOURCES"}
+                              : m.mode === "backup"
+                                ? "BACKUP AI ANSWER · CHECK SOURCES"
+                                : "ASSISTANT · CHECK SOURCES"}
               </small>
               <p>{m.text}</p>
               {m.action && (

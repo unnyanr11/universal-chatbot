@@ -1,6 +1,5 @@
 """Tenant-scoped ingestion, lexical retrieval and evidence-first chat."""
 
-import asyncio
 import hashlib
 import json
 import math
@@ -19,6 +18,7 @@ from .context import assistant_scope, database, identity, require_writer, widget
 from .database import (
     AnswerFeedback,
     ArchivedDocument,
+    AssistantBackupProvider,
     AssistantSettings,
     AssistantVersion,
     ChatAction,
@@ -665,6 +665,8 @@ async def chat(
     settings_revision = 0
     cache = request.app.state.answer_cache
     cache_candidate = False
+    backup = None
+    used_backup = False
     if body.mode == "auto":
         selected_mode = "extractive"
 
@@ -745,7 +747,7 @@ async def chat(
             + body.text
         )
         from .providers import resolve_provider
-        from .usage import reserve
+        from .routing import BackupPlan, complete
 
         try:
             provider = resolve_provider(request, db, scope[0].id)
@@ -798,10 +800,28 @@ async def chat(
                 cached_message_id = cached.id
                 generated = cached.text
             else:
+                if body.mode == "auto":
+                    route = db.execute(
+                        select(
+                            AssistantBackupProvider.revision, AssistantBackupProvider.connection_id
+                        ).where(AssistantBackupProvider.assistant_id == assistant_id)
+                    ).one_or_none()
+                    if route is not None:
+                        backup = BackupPlan(
+                            assistant_id,
+                            authenticated_user_id,
+                            session_digest,
+                            conversation_id,
+                            route.revision,
+                            route.connection_id,
+                            settings.revision if settings else 0,
+                            preview_mode,
+                            evidence,
+                        )
                 db.rollback()
-                reserve(request.app.state.sessions, assistant_id)
-                async with asyncio.timeout(65):
-                    generated = await provider.complete(prompt)
+                generated, used_backup = await complete(
+                    request, assistant_id, provider, prompt, backup
+                )
         except (ProviderUnavailable, TimeoutError) as exc:
             db.rollback()
             if body.mode != "auto":
@@ -812,12 +832,19 @@ async def chat(
                     exc.code if isinstance(exc, ProviderUnavailable) else "PROVIDER_TIMEOUT",
                 ) from None
             selected_mode = "extractive"
+            if isinstance(exc, ProviderUnavailable) and exc.code == "BACKUP_CONTEXT_CHANGED":
+                answer, evidence = (
+                    "The sources, access or routing settings changed. Please ask again.",
+                    [],
+                )
         else:
             numbers = [int(n) for n in re.findall(r"\[(\d+)\]", generated)]
             if numbers and all(1 <= n <= len(evidence) for n in numbers):
                 answer = generated
                 if cached_message_id:
                     selected_mode = "cached"
+                elif used_backup:
+                    selected_mode = "backup"
                 else:
                     cache_candidate = cache_key is not None
             elif body.mode == "auto":
@@ -846,6 +873,15 @@ async def chat(
         answer, evidence = "Automated replies paused for human support.", []
     evidence_ids = [e["chunk_id"] for e in evidence]
     active = citations(db, evidence_ids, scope[0].id)
+    if used_backup and not handoff:
+        try:
+            backup.verify(db)
+        except ProviderUnavailable:
+            answer, active, selected_mode = (
+                "The sources or settings changed. Please ask again.",
+                [],
+                "extractive",
+            )
     if cache_key is not None and not handoff:
         from .answer_cache import saved_answer
 
@@ -878,7 +914,7 @@ async def chat(
     if len(active) != len(evidence):
         answer, active = "The sources changed. Please ask again.", []
         cache_candidate = False
-        if selected_mode == "cached":
+        if selected_mode in {"cached", "backup"}:
             selected_mode = "extractive"
     if handoff:
         cache_candidate = False

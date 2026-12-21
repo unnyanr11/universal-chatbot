@@ -409,8 +409,7 @@ class AssistantUsage(Base):
     revision: Mapped[int]
 
 
-class AssistantProvider(Base):
-    __tablename__ = "assistant_providers"
+class ProviderRecord:
     assistant_id: Mapped[str] = mapped_column(ForeignKey("assistants.id"), primary_key=True)
     provider: Mapped[str]
     model: Mapped[str]
@@ -419,6 +418,18 @@ class AssistantProvider(Base):
     max_tokens: Mapped[int] = mapped_column(default=1024)
     token_parameter: Mapped[str] = mapped_column(default="max_tokens")
     revision: Mapped[int] = mapped_column(default=1)
+
+
+class AssistantProvider(ProviderRecord, Base):
+    __tablename__ = "assistant_providers"
+
+
+class AssistantBackupProvider(ProviderRecord, Base):
+    __tablename__ = "assistant_backup_providers"
+    connection_id: Mapped[str] = mapped_column(default=identifier)
+    assistant_id: Mapped[str] = mapped_column(
+        ForeignKey("assistants.id", ondelete="CASCADE"), primary_key=True
+    )
 
 
 class AssistantIntegration(Base):
