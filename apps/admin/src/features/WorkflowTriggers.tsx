@@ -9,7 +9,12 @@ export type WorkflowTrigger = {
   matching?: "exact" | "intent";
   aliases?: string[];
 };
-type Choice = { id: string; name: string; number: number };
+type Choice = {
+  id: string;
+  name: string;
+  number: number;
+  public_lookup?: boolean;
+};
 export function WorkflowTriggers({
   project,
   values,
@@ -48,7 +53,8 @@ export function WorkflowTriggers({
         <p className="fine">
           Create a workflow using the Welcome or Route a request template in
           Workflows first. Booking and other tool steps cannot be triggered from
-          public chat.
+          public chat. Approved native reads are available in single-turn
+          workflows.
         </p>
       )}
       {values.map((value, index) => (
@@ -74,6 +80,9 @@ export function WorkflowTriggers({
                   update(index, {
                     workflow_id: choice.id,
                     version: choice.number,
+                    ...(choice.public_lookup
+                      ? { matching: "exact" as const }
+                      : {}),
                   });
               }}
             >
@@ -88,6 +97,7 @@ export function WorkflowTriggers({
               {choices.map((v) => (
                 <option key={key(v.id, v.number)} value={key(v.id, v.number)}>
                   {v.name} · v{v.number}
+                  {v.public_lookup ? " · live read" : ""}
                 </option>
               ))}
             </select>
@@ -103,7 +113,17 @@ export function WorkflowTriggers({
               }
             >
               <option value="exact">Exact phrase</option>
-              <option value="intent">Flexible request</option>
+              <option
+                value="intent"
+                disabled={choices.some(
+                  (c) =>
+                    c.id === value.workflow_id &&
+                    c.number === value.version &&
+                    c.public_lookup,
+                )}
+              >
+                Flexible request
+              </option>
             </select>
           </label>
           <label className="workflow-aliases">

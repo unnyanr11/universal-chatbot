@@ -6,6 +6,12 @@ import {
   type SheetsDraft,
 } from "./sheetsDraft";
 import { downloadJson } from "./shared";
+import { PublicReadOptions } from "./PublicReadOptions";
+import {
+  initialPublicRead,
+  publicReadEntry,
+  publicReadProblems,
+} from "./publicReadDraft";
 
 export function GoogleSheetsSetup({
   project,
@@ -17,7 +23,11 @@ export function GoogleSheetsSetup({
   const [draft, setDraft] = useState(initialSheetsDraft);
   const [submitted, setSubmitted] = useState(false);
   const [exported, setExported] = useState(false);
-  const errors = sheetsProblems(draft, project, usedIds);
+  const [publicRead, setPublicRead] = useState(initialPublicRead);
+  const errors = [
+    ...sheetsProblems(draft, project, usedIds),
+    ...publicReadProblems(publicRead),
+  ];
   function change(key: keyof SheetsDraft, value: string) {
     setDraft((old) => ({ ...old, [key]: value }));
     setExported(false);
@@ -34,10 +44,10 @@ export function GoogleSheetsSetup({
           event.preventDefault();
           setSubmitted(true);
           if (errors.length) return;
-          downloadJson(
-            "sheets-connection-" + draft.id + ".json",
-            sheetsEntry(draft, project, usedIds),
-          );
+          downloadJson("sheets-connection-" + draft.id + ".json", {
+            ...sheetsEntry(draft, project, usedIds),
+            ...publicReadEntry(publicRead),
+          });
           setExported(true);
         }}
       >
@@ -102,6 +112,13 @@ export function GoogleSheetsSetup({
           return text, a safe whole number or yes/no. Blank cells and decimal
           values are not supported.
         </p>
+        <PublicReadOptions
+          value={publicRead}
+          onChange={(value) => {
+            setPublicRead(value);
+            setExported(false);
+          }}
+        />
         {submitted && !!errors.length && (
           <ul className="error" role="alert">
             {errors.map((error) => (

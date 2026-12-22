@@ -14,6 +14,7 @@ type Connection = {
   field: string;
   credential_required: boolean;
   kind?: "google_sheets" | "google_calendar" | "woocommerce";
+  public_read?: { daily_limit: number; cache_seconds: number };
 };
 type Result = { id: string; value: string | number | boolean };
 
@@ -53,7 +54,8 @@ export function RestConnections({ project }: { project: string }) {
         </div>
         <p>
           Read a single approved value from a customer's API, then use it in a
-          Studio workflow. Requests run only on your runtime.
+          workflow. Public access requires explicit native connector approval.
+          Requests run only on your runtime.
         </p>
         <ErrorNotice error={error || task.error} />
         {data && data.items.length === 0 && (
@@ -98,7 +100,10 @@ export function RestConnections({ project }: { project: string }) {
                 )}{" "}
                 {connection.credential_required
                   ? "Uses a runtime-owned credential."
-                  : "No credential configured."}
+                  : "No credential configured."}{" "}
+                {connection.public_read
+                  ? `Public access approved: ${connection.public_read.daily_limit} lookups per UTC day, ${connection.public_read.cache_seconds}s cache.`
+                  : "Private Studio only."}
               </p>
             )}
             <button
@@ -128,8 +133,8 @@ export function RestConnections({ project }: { project: string }) {
         <p className="fine">
           Testing makes a real read request to the approved provider; its
           charges may apply. Credentials and full responses are not returned.
-          Use non-sensitive fields only. Public chat and write requests are not
-          supported.
+          Use non-sensitive fields only. Unapproved public chat and write
+          requests are not supported.
         </p>
       </section>
     </>

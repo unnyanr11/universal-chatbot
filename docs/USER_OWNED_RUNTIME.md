@@ -174,7 +174,7 @@ Refresh the catalog in Tools, select the approved connection and test it explici
 In Workflows add a **Read external API** node, choose the connection and name its result
 variable. Use a condition to compare that variable with an expected value. The lookup
 runs during an explicit live Studio workflow run; the test also performs a real GET.
-Dry runs stop before the lookup, and workflows containing it cannot execute in public chat.
+Dry runs stop before the lookup. Generic REST lookups cannot execute in public chat; native connectors may opt in using the policy below.
 
 The catalog supports at most 20 entries, with up to one lookup per workflow. Only fixed
 public HTTPS GET URLs without dynamic parameters, redirects, query strings or embedded
@@ -186,7 +186,7 @@ requests per API process. The external provider can charge for real requests.
 
 No central database schema changes, background requests, cloud proxy or central
 credential storage are required. Operator approval is required for every connection;
-OAuth, public-chat actions, arbitrary user-supplied URLs and write operations are not
+OAuth for generic REST, public-chat generic REST actions, arbitrary user-supplied URLs and write operations are not
 supported in this release.
 
 ### Integration marketplace
@@ -268,7 +268,7 @@ fingerprints, with expiry headroom; cell values are not cached. Revocation/permi
 failures invalidate the cached token, and a changed key creates a new fingerprint.
 No redirects, automatic retries, background sync, or central database changes are
 introduced. Operator-approved live Studio runs may store the selected value in
-customer-owned workflow history. Public-chat execution and write access remain disabled.
+customer-owned workflow history. Public-chat reads require explicit opt-in (see below); write access remains disabled.
 
 ### Native Google Calendar and WooCommerce
 
@@ -348,6 +348,68 @@ purchase, delivery or fulfillment guarantee. DNS pinning, no redirects and a
 16 KiB response cap apply. There is no provider credential or cache of stock values.
 
 Neither connector uses a central proxy or changes the database schema. Calls occur
-only during explicit connection tests or live private Studio workflow runs, not dry
-runs or public chat. The existing per-process two-request gate and project isolation
+only during explicit connection tests, live private Studio workflow runs, or explicitly
+approved public lookup workflows described below, never dry runs. The existing per-process two-request gate and project isolation
 remain in force. Customer-owned workflow history may store the returned boolean.
+
+### Opt-in published chatbot reads
+
+Public reads are **off by default**. They are supported only for native Google Sheets,
+Google Calendar and WooCommerce connections, on independent customer runtimes.
+Arbitrary REST URLs, central/control-plane execution, and legacy managed public
+workspaces cannot opt in. Only approve values intended for any visitor to see.
+Public Sheets results must be a boolean or safe whole number; public text is
+intentionally rejected even if it can be read in Studio.
+
+1. Open a native integration recipe, enter the approved source, then select
+   **Allow visitors to read this non-sensitive value**. Choose a daily lookup limit
+   (1–500) and cache duration (15–300 seconds).
+2. Download the configuration. The entry includes an optional policy:
+
+```json
+"public_read": {"daily_limit": 100, "cache_seconds": 30}
+```
+
+   Add this field to the native connection object in the runtime's REST_CONNECTIONS
+   catalog, maintaining its existing project-scoped ID and all other settings.
+   The runtime administrator must install and approve the entry. Restart/recreate
+   the API and refresh approved connections. To revoke access, remove public_read
+   and restart the API; the conversation trigger will stop returning provider data
+   even if the workflow remains published.
+3. In Workflows, create a new graph starting with exactly one **Read external API**
+   step and choose the public-approved native connection. Follow it with branches,
+   validations, messages or variable assignments, then End. Collect/input steps and
+   any other tools are unavailable for these single-turn workflows.
+4. In Builder, add a conversation trigger for the saved version marked live read.
+   Use **Exact phrase** (including optional exact aliases), save, then publish.
+   Use public preview or published chat to test the exact phrase. This is a real
+   lookup and consumes the same budget when not cached. The matching test and
+   browser draft preview do not make provider requests. Saved workflow dry runs
+   never make external calls.
+
+The public lookup budget is a durable UTC-day counter per project and connection
+ID shared by all assistants, visitors and API workers on that customer database.
+A cache miss reserves one attempt before provider contact; failed requests and
+unsupported scalar responses consume attempts as well. Once the limit is reached,
+uncached lookups return a generic unavailable message. A still-valid cached result
+can be reused without spending another attempt. The budget counts connector
+executions, not individual HTTP requests (Google may also need a token exchange).
+Private Studio tests and explicit live Studio runs remain outside this public budget.
+
+The API keeps at most 64 scalar results in process memory with bounded TTLs, keyed
+by project connection configuration and a credential fingerprint. No response
+bodies, visitor text or credentials are cached. Concurrent misses for the same
+key in one process receive a temporary-unavailable response instead of duplicating
+requests; each process permits at most two in-flight public keys. Multi-process
+runtimes share the durable budget but not the in-memory caches. Cached availability
+may be stale for the configured duration; do not present the result as a booking,
+purchase or business-hours guarantee.
+
+The existing customer IntegrationCounter table records attempts; no schema change
+or central database traffic is required. Provider I/O runs off the asyncio event
+loop after committing the reservation and releasing database locks. Before
+persisting a response after I/O, the API rechecks the conversation, authenticated
+session, published route, human handoff status and connection approval. Only the
+authored workflow reply is stored in the existing conversation transcript. No
+background polling, automatic provider retries, public write operations or
+public generic REST execution are added.

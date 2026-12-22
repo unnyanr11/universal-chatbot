@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import cast, func, select, update
+from sqlalchemy import and_, cast, false, func, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 
@@ -412,33 +412,71 @@ def workflows(scope=Depends(project_scope), db=Depends(database)):
 def workflow_choices(scope=Depends(project_scope), db=Depends(database)):
     """Small picker response: names and version ids, never graph content."""
     require_writer(scope)
+    from .public_lookups import approved
+
+    connection_ids = list(approved(db, scope[0].id))
     if db.bind.dialect.name == "postgresql":
-        nodes = func.jsonb_array_elements(
-            cast(WorkflowVersion.definition, JSONB)["nodes"]
-        ).table_valued("value")
+        graph = cast(WorkflowVersion.definition, JSONB)["nodes"]
+        nodes = func.jsonb_array_elements(graph).table_valued("value")
         node_type = cast(nodes.c.value, JSONB)["type"].astext
+        first_type = graph[0]["type"].astext
+        first_id = graph[0]["arguments"]["connection_id"].astext
     else:
         nodes = func.json_each(WorkflowVersion.definition, "$.nodes").table_valued("value")
         node_type = func.json_extract(nodes.c.value, "$.type")
-    unsupported = (
-        select(1)
-        .select_from(nodes)
-        .where(node_type.not_in(PUBLIC_NODES))
-        .correlate(WorkflowVersion)
-        .exists()
+        first_type = func.json_extract(WorkflowVersion.definition, "$.nodes[0].type")
+        first_id = func.json_extract(
+            WorkflowVersion.definition, "$.nodes[0].arguments.connection_id"
+        )
+
+    def has_unsupported(allowed):
+        return (
+            select(1)
+            .select_from(nodes)
+            .where(node_type.not_in(allowed))
+            .correlate(WorkflowVersion)
+            .exists()
+        )
+
+    external = (
+        and_(
+            first_type == "rest_lookup",
+            first_id.in_(connection_ids),
+            ~has_unsupported((PUBLIC_NODES - {"collect"}) | {"rest_lookup"}),
+            select(func.count())
+            .select_from(nodes)
+            .where(node_type == "rest_lookup")
+            .correlate(WorkflowVersion)
+            .scalar_subquery()
+            == 1,
+        )
+        if connection_ids
+        else false()
     )
     rows = db.execute(
         select(
             WorkflowVersion.workflow_id.label("id"),
             WorkflowVersion.number,
             json_path(db, WorkflowVersion.definition, "name").label("name"),
+            external.label("public_lookup"),
         )
         .join(Workflow)
-        .where(Workflow.project_id == scope[0].id, ~unsupported)
+        .where(Workflow.project_id == scope[0].id, or_(~has_unsupported(PUBLIC_NODES), external))
         .order_by(Workflow.created_at.desc(), Workflow.id, WorkflowVersion.number.desc())
         .limit(501)
     ).all()
-    return {"items": [row._asdict() for row in rows[:500]], "truncated": len(rows) > 500}
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "number": row.number,
+                "name": row.name,
+                **({"public_lookup": True} if row.public_lookup else {}),
+            }
+            for row in rows[:500]
+        ],
+        "truncated": len(rows) > 500,
+    }
 
 
 class MatchInput(BaseModel):

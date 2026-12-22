@@ -165,7 +165,13 @@ export function Workflows({ project }: { project: string }) {
   const assistants = useResource<{ items: { id: string; name: string }[] }>(
     root + "/assistants",
   );
-  const rest = useResource<{ items: { id: string; name: string }[] }>(
+  const rest = useResource<{
+    items: {
+      id: string;
+      name: string;
+      public_read?: { daily_limit: number; cache_seconds: number };
+    }[];
+  }>(
     draft.nodes.some((node) => node.type === "rest_lookup")
       ? root + "/rest-connections"
       : "",
@@ -614,14 +620,18 @@ export function Workflows({ project }: { project: string }) {
                                 {rest.data?.items.map((c) => (
                                   <option key={c.id} value={c.id}>
                                     {c.name}
+                                    {c.public_read
+                                      ? " · public approved"
+                                      : " · private"}
                                   </option>
                                 ))}
                               </select>
                               <small>
                                 Configure approved connections in your runtime;
                                 see Tools. This step stops a dry run before any
-                                network call and is not available in public
-                                chat.
+                                network call. Public chat requires an approved
+                                native connection, this step first, no input
+                                collection, and an exact trigger.
                               </small>
                               <ErrorNotice error={rest.error} />
                             </label>

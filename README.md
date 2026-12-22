@@ -225,7 +225,7 @@ No model requests, database writes or live actions are required for the local pr
 **Customer-owned REST connections:** runtime operators can approve fixed HTTPS GET
 endpoints; Studio users can test a selected connection and use its single scalar value
 in a workflow branch. See [REST setup](docs/USER_OWNED_RUNTIME.md#read-only-rest-connections).
-Public chat and dry runs never contact these services.
+Generic REST connections and dry runs never contact these services through public chat. Native connections can be explicitly approved as described below.
 
 **Integration marketplace:** choose a guided spreadsheet, CRM, commerce, calendar,
 support or custom REST recipe in Tools, validate synthetic response shapes locally and
@@ -241,3 +241,9 @@ The runtime requests read-only access and caches short-lived OAuth access tokens
 calendar window or the public stock flag for one fixed product without a custom API
 bridge. Both adapters run only on the customer runtime, without booking, checkout,
 or database writes. [Setup guide](docs/USER_OWNED_RUNTIME.md#native-google-calendar-and-woocommerce).
+
+**Opt-in published chatbot reads:** customer operators can approve a native connector
+for an exact-phrase, single-turn conversation workflow. A bounded local result cache
+and a durable per-connection daily budget prevent unbounded provider lookups.
+Only non-sensitive boolean and whole-number values are supported.
+[Public read setup](docs/USER_OWNED_RUNTIME.md#opt-in-published-chatbot-reads).

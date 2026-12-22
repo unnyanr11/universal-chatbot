@@ -63,8 +63,16 @@ def definition_for(row):
     return Definition.model_validate_json(row.definition)
 
 
-def allowed_definition(definition):
-    return all(node.type in PUBLIC_NODES for node in definition.nodes)
+def allowed_definition(definition, public_connections=()):
+    nodes = definition.nodes
+    if all(node.type in PUBLIC_NODES for node in nodes):
+        return True
+    return (
+        nodes[0].type == "rest_lookup"
+        and set(nodes[0].arguments) == {"connection_id"}
+        and nodes[0].arguments["connection_id"] in public_connections
+        and all(node.type in PUBLIC_NODES - {"collect"} for node in nodes[1:])
+    )
 
 
 def validate_triggers(db, project_id, triggers):
@@ -82,7 +90,12 @@ def validate_triggers(db, project_id, triggers):
             raise HTTPException(422, "WORKFLOW_VERSION_NOT_FOUND")
         definition = definition_for(row)
         if not allowed_definition(definition):
-            raise HTTPException(422, "WORKFLOW_NOT_CHAT_COMPATIBLE")
+            from .public_lookups import approved
+
+            if trigger.matching != "exact" or not allowed_definition(
+                definition, approved(db, project_id)
+            ):
+                raise HTTPException(422, "WORKFLOW_NOT_CHAT_COMPATIBLE")
         check_definition(definition)
 
 
@@ -251,9 +264,10 @@ def evaluate(definition, cursor, variables, text=None):
     raise ValueError("Step budget exceeded")
 
 
-def route(db, scope, conversation_id, text, *, preview=False, new=False):
+async def route(db, scope, conversation_id, text, *, preview=False, new=False, session_digest=None):
     """Return None for ordinary chat; for a match, atomically save state and transcript."""
     assistant = scope[0]
+    assistant_id, project_id = assistant.id, assistant.project_id
     command = normalized(text)
     state = None if new else db.get(ConversationWorkflow, conversation_id)
     # Read the immutable published manifest, never the unpublished draft for visitors.
@@ -315,7 +329,70 @@ def route(db, scope, conversation_id, text, *, preview=False, new=False):
             raise ValueError("Missing workflow")
         definition = definition_for(row)
         if not allowed_definition(definition):
-            raise ValueError("Unsupported chat graph")
+            from .public_lookups import approved, fingerprint, read
+
+            connections = approved(db, project_id)
+            if (
+                state
+                or not match
+                or match.get("matching", "exact") != "exact"
+                or not allowed_definition(definition, connections)
+            ):
+                raise ValueError("Unsupported chat graph")
+            node = definition.nodes[0]
+            connection = connections[node.arguments["connection_id"]]
+            original_fingerprint = fingerprint(connection)
+            try:
+                value, released = await read(db, connection)
+            except HTTPException:
+                value, released = None, False
+            if released:
+                # Publication, support takeover, session revocation, and
+                # conversation changes must be checked again after network I/O.
+                db.expire_all()
+                if not db.get(
+                    Conversation, conversation_id, with_for_update=True, populate_existing=True
+                ):
+                    raise HTTPException(404, "CONVERSATION_NOT_FOUND")
+                from .context import widget_active
+                from .database import Session
+
+                current = db.get(Session, session_digest) if session_digest else None
+                if session_digest and (
+                    not current
+                    or current.expires_at <= time.time()
+                    or not widget_active(db, session_digest, assistant_id)
+                ):
+                    raise HTTPException(401, "SESSION_INVALID")
+                fresh_publication, fresh_triggers = config_for(db, assistant_id, preview, lock=True)
+                if (
+                    fresh_publication != publication
+                    or match_trigger(fresh_triggers, text) != match
+                    or db.get(ConversationWorkflow, conversation_id, populate_existing=True)
+                    is not None
+                ):
+                    raise HTTPException(409, "WORKFLOW_CHANGED_RETRY")
+                if db.scalar(
+                    select(SupportTicket.id).where(
+                        SupportTicket.conversation_id == conversation_id,
+                        SupportTicket.state.in_(["open", "assigned"]),
+                    )
+                ):
+                    return persist_reply(
+                        db, conversation_id, text, "Automated replies paused for human support."
+                    )
+                fresh = approved(db, project_id).get(connection.id)
+                if fresh is None or fingerprint(fresh) != original_fingerprint:
+                    value = None
+            if value is None:
+                return persist_reply(
+                    db,
+                    conversation_id,
+                    text,
+                    "Live information is temporarily unavailable. Please try again later or contact the business.",
+                )
+            variables[node.key] = value
+            cursor = node.next_index(0)
         answer, next_cursor = evaluate(definition, cursor, variables, text if state else None)
         if len(answer) > MAX_RESPONSE or len(json.dumps(variables)) > 160_000:
             raise ValueError("Workflow budget exceeded")

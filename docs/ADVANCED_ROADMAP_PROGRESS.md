@@ -247,3 +247,18 @@ Public workspaces now default to external runtimes. The shared application retai
   and existing project/concurrency restrictions. No database schema changes.
 - No event details, booking creation, public-chat actions, purchases, orders,
   inventory mutations, or native Shopify integration.
+
+### Opt-in native public reads
+
+- Native connectors may explicitly opt in with a UTC-day lookup allowance and
+  bounded TTL; generic REST, central/control-plane and legacy hosted public accounts
+  remain blocked. Only boolean/safe-integer results are accepted for visitors.
+- Exact-phrase pinned single-turn workflows must start with the one approved
+  lookup, then use local deterministic nodes with no collection or other tools.
+  Approval is checked at save, publish, picker and runtime.
+- Shared customer-side durable conditional budget reservation using existing
+  IntegrationCounter, process-local bounded cache/miss deduplication, and off-loop
+  provider I/O outside database transactions. Rechecks authorization, publication
+  and handoff after network I/O; failures return a generic unavailable reply.
+- Visual opt-in configuration, limits, cache duration and approved-workflow picker
+  labels. Browser setup, matching tests and dry runs remain network-free.

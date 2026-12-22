@@ -7,6 +7,12 @@ import {
   type BusinessKind,
 } from "./businessDraft";
 import { downloadJson } from "./shared";
+import { PublicReadOptions } from "./PublicReadOptions";
+import {
+  initialPublicRead,
+  publicReadEntry,
+  publicReadProblems,
+} from "./publicReadDraft";
 
 export function NativeBusinessSetup({
   kind,
@@ -20,7 +26,11 @@ export function NativeBusinessSetup({
   const [draft, setDraft] = useState(() => initialBusinessDraft(kind));
   const [submitted, setSubmitted] = useState(false);
   const [exported, setExported] = useState(false);
-  const errors = businessProblems(draft, project, usedIds);
+  const [publicRead, setPublicRead] = useState(initialPublicRead);
+  const errors = [
+    ...businessProblems(draft, project, usedIds),
+    ...publicReadProblems(publicRead),
+  ];
   const calendar = kind === "google_calendar";
   function change(key: keyof BusinessDraft, value: string) {
     setDraft((old) => ({ ...old, [key]: value }));
@@ -43,10 +53,10 @@ export function NativeBusinessSetup({
           event.preventDefault();
           setSubmitted(true);
           if (errors.length) return;
-          downloadJson(
-            draft.id + "-connection.json",
-            businessEntry(draft, project, usedIds),
-          );
+          downloadJson(draft.id + "-connection.json", {
+            ...businessEntry(draft, project, usedIds),
+            ...publicReadEntry(publicRead),
+          });
           setExported(true);
         }}
       >
@@ -134,6 +144,13 @@ export function NativeBusinessSetup({
             ? "True means no busy interval was reported for this window, not that a business is open or a booking is guaranteed. Use a dedicated shared business calendar."
             : "True reflects the store's public is_in_stock flag, not an exact quantity, delivery promise or purchase guarantee."}
         </p>
+        <PublicReadOptions
+          value={publicRead}
+          onChange={(value) => {
+            setPublicRead(value);
+            setExported(false);
+          }}
+        />
         {submitted && !!errors.length && (
           <ul className="error" role="alert">
             {errors.map((error) => (

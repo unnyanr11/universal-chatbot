@@ -146,6 +146,22 @@ test("integration recipe setup and export never execute external requests or wri
     store_url: "https://shop.example.test/store",
     product_id: 42,
   });
+  await market
+    .getByLabel("Allow visitors to read this non-sensitive value")
+    .check();
+  await market.getByLabel("Daily public lookup limit").fill("25");
+  await market.getByLabel("Public result cache (seconds)").fill("60");
+  const approvedDownload = page.waitForEvent("download");
+  await market
+    .getByRole("button", { name: "Download WooCommerce configuration" })
+    .click();
+  const approvedConfig = JSON.parse(
+    await readFile(await (await approvedDownload).path(), "utf8"),
+  );
+  expect(approvedConfig).toEqual({
+    ...storeConfig,
+    public_read: { daily_limit: 25, cache_seconds: 60 },
+  });
   expect(catalogReads).toBe(1);
   expect(unexpected).toEqual([]);
 });

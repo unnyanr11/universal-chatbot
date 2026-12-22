@@ -50,7 +50,17 @@ class Connection(ConnectionBase):
         return url
 
 
-class SheetsConnection(ConnectionBase):
+class PublicRead(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    daily_limit: int = Field(ge=1, le=500)
+    cache_seconds: int = Field(ge=15, le=300)
+
+
+class NativeConnection(ConnectionBase):
+    public_read: PublicRead | None = None
+
+
+class SheetsConnection(NativeConnection):
     kind: Literal["google_sheets"]
     spreadsheet_id: str = Field(pattern=r"^[A-Za-z0-9_-]{10,128}$")
     sheet_name: str = Field(min_length=1, max_length=100)
@@ -65,14 +75,14 @@ class SheetsConnection(ConnectionBase):
         return value
 
 
-class CalendarConnection(ConnectionBase):
+class CalendarConnection(NativeConnection):
     kind: Literal["google_calendar"]
     calendar_id: str = Field(pattern=r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+$", max_length=254)
     minutes: int = Field(ge=5, le=1440)
     credential_env: str = Field(pattern=r"^CALENDAR_SERVICE_ACCOUNT_[1-5]$")
 
 
-class WooCommerceConnection(ConnectionBase):
+class WooCommerceConnection(NativeConnection):
     kind: Literal["woocommerce"]
     store_url: str = Field(min_length=1, max_length=500)
     product_id: int = Field(ge=1, le=2**53 - 1)
@@ -221,6 +231,7 @@ def public_connection(connection):
         "field": field,
         "credential_required": credential,
         "kind": connection.kind,
+        **({"public_read": connection.public_read.model_dump()} if connection.public_read else {}),
     }
 
 
