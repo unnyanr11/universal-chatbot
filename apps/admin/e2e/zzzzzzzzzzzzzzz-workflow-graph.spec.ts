@@ -15,6 +15,18 @@ test("create a routed workflow and inspect its executed branch", async ({
     .getByRole("combobox", { name: "Starting template" })
     .selectOption("routing");
   await page.getByRole("button", { name: "Use template" }).click();
+  const preview = page.getByRole("region", { name: "Draft path preview" });
+  await preview.getByRole("button", { name: "Preview without saving" }).click();
+  await preview
+    .getByLabel("Type support or sales (test value)", { exact: true })
+    .fill("support");
+  await preview.getByRole("button", { name: "Run local preview" }).click();
+  await expect(preview).toContainText("Path completed");
+  await expect(preview).toContainText("Matched → step 3");
+  await expect(preview).toContainText("You selected support.");
+  await expect(preview).not.toContainText("You selected sales");
+  await preview.getByRole("button", { name: "Close preview" }).click();
+
   await page.getByRole("button", { name: /2\. If \/ otherwise/ }).click();
   await expect(
     page.getByRole("combobox", { name: "If matched, go to" }),

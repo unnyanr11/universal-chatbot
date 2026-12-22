@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { client } from "../model";
 import { TokenUsage } from "./TokenUsage";
 import { ErrorNotice, useResource, useTask } from "./shared";
@@ -17,11 +17,16 @@ export function UsageBudget({ assistant }: { assistant: string }) {
   const root = `/v1/assistants/${assistant}/usage`;
   const [tick, setTick] = useState(0);
   const { data, error } = useResource<Usage>(root, tick);
-  const [limit, setLimit] = useState("");
+  const [edit, setEdit] = useState<{ source: Usage; value: string }>();
+  const [refreshing, setRefreshing] = useState<Usage>();
   const job = useTask();
-  useEffect(() => {
-    if (data) setLimit(String(data.daily_limit));
-  }, [data]);
+  const limit =
+    edit && edit.source === data ? edit.value : String(data?.daily_limit ?? "");
+  function reload() {
+    setRefreshing(data);
+    setEdit(undefined);
+    setTick((value) => value + 1);
+  }
 
   const valid =
     limit.trim() !== "" &&
@@ -37,7 +42,7 @@ export function UsageBudget({ assistant }: { assistant: string }) {
         Source-only replies and exact FAQ answers do not use this allowance.
       </p>
       <ErrorNotice error={error || job.error} />
-      {data ? (
+      {data && data !== refreshing ? (
         <>
           <p>
             <strong>
@@ -67,7 +72,9 @@ export function UsageBudget({ assistant }: { assistant: string }) {
                 step={1}
                 value={limit}
                 disabled={job.busy || !data.can_manage}
-                onChange={(event) => setLimit(event.target.value)}
+                onChange={(event) =>
+                  setEdit({ source: data, value: event.target.value })
+                }
               />
             </label>
           </div>
@@ -91,23 +98,22 @@ export function UsageBudget({ assistant }: { assistant: string }) {
                         revision: data.revision,
                       }),
                     });
-                    setTick((value) => value + 1);
+                    reload();
                   })
                 }
               >
                 Save AI request limit
               </button>
             )}
-            <button
-              disabled={job.busy}
-              onClick={() => setTick((value) => value + 1)}
-            >
+            <button disabled={job.busy} onClick={reload}>
               Refresh AI usage
             </button>
           </div>
         </>
+      ) : error ? (
+        <button onClick={reload}>Retry AI usage</button>
       ) : (
-        !error && <p role="status">Loading usage…</p>
+        <p role="status">Loading usage…</p>
       )}
       <TokenUsage assistant={assistant} />
     </section>

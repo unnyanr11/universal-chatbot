@@ -1686,3 +1686,17 @@ summary {
 .runtime-health .check-state.review {
   color: #80570c;
 }
+
+.workflow-preview {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.workflow-preview ol {
+  padding-left: 22px;
+  overflow-wrap: anywhere;
+}
+.workflow-preview li {
+  margin: 6px 0;
+}

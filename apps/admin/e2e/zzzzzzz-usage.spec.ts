@@ -16,7 +16,14 @@ test("owner can pause and restore AI generation with a persistent daily limit", 
   await input.fill("0");
   await budget.getByRole("button", { name: "Save AI request limit" }).click();
   await expect(budget).toContainText("0 remaining");
+  const refreshed = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/usage") &&
+      r.request().method() === "GET" &&
+      r.status() === 200,
+  );
   await budget.getByRole("button", { name: "Refresh AI usage" }).click();
+  await refreshed;
   await expect(input).toHaveValue("0");
   await input.fill("125");
   await budget.getByRole("button", { name: "Save AI request limit" }).click();

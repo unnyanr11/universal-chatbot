@@ -142,3 +142,12 @@ infrastructure or generate an AI completion. Website reachability and cloud cred
 require their existing explicit tests; there is no background polling or central telemetry.
 The older installation diagnostics now use an aggregate and return at most 20 recent active-source
 issues, with an exact total count; archived sources are excluded.
+
+### No-code workflow draft preview
+
+Open Workflows, choose a starting template, edit the steps, then select **Preview without saving**.
+Enter synthetic text, whole numbers or yes/no values and run a local preview to inspect the
+conditional path. Try different inputs to check each branch. The preview is browser-only, never
+executes live tools or writes a run record, and clears when the graph changes. The saved dry run
+and private chatbot preview remain necessary for runtime and publication validation. New templates
+do not create tickets or feedback ratings automatically.

@@ -1,18 +1,18 @@
 import { useState } from "react";
 import { client } from "../model";
 import { ErrorNotice, useResource, useTask } from "./shared";
-type Node = {
-  type: string;
-  key?: string;
-  label?: string;
-  value_type?: string;
-  arguments?: Record<string, string | number | boolean>;
-  equals?: string | number | boolean;
-  target?: number | null;
-  next_target?: number | null;
-  else_target?: number | null;
-};
-type Definition = { name: string; nodes: Node[] };
+import {
+  analyzeGraph,
+  connections,
+  edgeFields,
+  labels,
+  remap,
+  template,
+  templates,
+  type Definition,
+  type Node,
+} from "./workflowDraft";
+import { WorkflowDraftPreview } from "./WorkflowDraftPreview";
 type Workflow = {
   id: string;
   name: string;
@@ -47,171 +47,6 @@ type Run = {
     state: string;
   };
 };
-const template: Definition = {
-  name: "Book a consultation",
-  nodes: [
-    {
-      type: "collect",
-      key: "slot",
-      label: "Choose an available slot",
-      value_type: "string",
-    },
-    {
-      type: "propose_booking",
-      key: "proposal",
-      arguments: { slot_id: "$slot" },
-    },
-    {
-      type: "confirmation",
-      key: "result",
-      label: "Review and confirm booking",
-    },
-    { type: "end" },
-  ],
-};
-const labels: Record<string, string> = {
-  collect: "Ask a question",
-  validate: "Check a value",
-  branch: "If / otherwise",
-  knowledge: "Search knowledge",
-  services: "List services",
-  slots: "Find slots",
-  propose_booking: "Prepare booking",
-  confirmation: "Confirm action",
-  message: "Show a message",
-  set_variable: "Set a value",
-  end: "End",
-};
-const templates: Record<string, Definition> = {
-  booking: template,
-  welcome: {
-    name: "Welcome and collect information",
-    nodes: [
-      {
-        type: "message",
-        key: "greeting",
-        arguments: { value: "Welcome! How can we help?" },
-      },
-      { type: "collect", key: "request", label: "What do you need help with?" },
-      {
-        type: "message",
-        key: "thanks",
-        arguments: { value: "Thanks for sharing your request." },
-      },
-      { type: "end" },
-    ],
-  },
-  routing: {
-    name: "Route a request",
-    nodes: [
-      { type: "collect", key: "request", label: "Type support or sales" },
-      {
-        type: "branch",
-        key: "request",
-        equals: "support",
-        target: 2,
-        else_target: 3,
-      },
-      {
-        type: "message",
-        key: "support",
-        arguments: { value: "You selected support." },
-        next_target: 4,
-      },
-      {
-        type: "message",
-        key: "sales",
-        arguments: { value: "You selected sales or another request." },
-      },
-      { type: "end" },
-    ],
-  },
-  blank: { name: "New workflow", nodes: [{ type: "end" }] },
-};
-const edgeFields = ["target", "next_target", "else_target"] as const;
-function remap(node: Node, map: (index: number) => number): Node {
-  const next = { ...node };
-  for (const field of edgeFields) {
-    if (node[field] != null) next[field] = map(node[field]!);
-  }
-  return next;
-}
-function connections(node: Node, index: number): number[] {
-  if (node.type === "end") return [];
-  return node.type === "branch"
-    ? [node.target ?? index + 1, node.else_target ?? index + 1]
-    : [node.next_target ?? index + 1];
-}
-function graphProblems(definition: Definition): string[] {
-  const issues: string[] = [];
-  const incoming = new Map<number, Set<string>[]>([[0, [new Set<string>()]]]);
-  const keys = new Set<string>();
-  if (!definition.name.trim() || definition.name.length > 100)
-    issues.push("Enter a workflow name (1–100 characters).");
-  definition.nodes.forEach((node, index) => {
-    const name = "Step " + (index + 1);
-    const paths = incoming.get(index);
-    if (!paths) issues.push(name + " is not reachable from Start.");
-    const available = new Set(
-      (paths?.[0] ? [...paths[0]] : []).filter((key) =>
-        paths?.every((path) => path.has(key)),
-      ),
-    );
-    const references = Object.values(node.arguments ?? {})
-      .filter(
-        (value): value is string =>
-          typeof value === "string" && value.startsWith("$"),
-      )
-      .map((value) => value.slice(1));
-    if (["branch", "validate"].includes(node.type))
-      references.push(node.key ?? "input");
-    if (references.some((key) => !available.has(key)))
-      issues.push(
-        name + " uses a variable that may not exist on every incoming path.",
-      );
-    if (node.type === "confirmation" && !available.has("_operation"))
-      issues.push(name + " needs a booking proposal on every incoming path.");
-    if (!["branch", "validate", "end"].includes(node.type))
-      available.add(node.key ?? "input");
-    if (node.type === "propose_booking") available.add("_operation");
-    if (node.type === "confirmation") available.delete("_operation");
-    for (const dest of connections(node, index)) {
-      if (dest <= index || dest >= definition.nodes.length)
-        issues.push(name + " must connect to a later step.");
-      else if (paths)
-        incoming.set(dest, [...(incoming.get(dest) ?? []), new Set(available)]);
-    }
-    if (node.type === "branch" && node.target == null)
-      issues.push(name + " needs a match destination.");
-    if (
-      node.type !== "end" &&
-      !/^[a-z][a-zA-Z0-9_]{0,39}$/.test(node.key ?? "input")
-    )
-      issues.push(
-        name +
-          " needs a variable name starting with a lowercase letter, without spaces.",
-      );
-    if (node.type === "collect") {
-      if (keys.has(node.key ?? "input"))
-        issues.push(name + " needs a unique question variable.");
-      keys.add(node.key ?? "input");
-    }
-    const required =
-      node.type === "knowledge"
-        ? ["assistant_id", "query"]
-        : node.type === "slots"
-          ? ["service_id"]
-          : node.type === "propose_booking"
-            ? ["slot_id"]
-            : ["message", "set_variable"].includes(node.type)
-              ? ["value"]
-              : [];
-    for (const arg of required)
-      if (node.arguments?.[arg] === undefined || node.arguments[arg] === "")
-        issues.push(name + " needs " + arg.replaceAll("_", " ") + ".");
-  });
-  return issues;
-}
 function ScalarInput({
   value,
   onChange,
@@ -331,16 +166,9 @@ export function Workflows({ project }: { project: string }) {
     root + "/assistants",
   );
   const job = useTask();
-  const problems = graphProblems(draft);
+  const { issues: problems, variables: pathVariables } = analyzeGraph(draft);
   const selectedWorkflow = data?.items.find((w) => w.id === selected);
-  const variables = Array.from(
-    new Set(
-      draft.nodes
-        .slice(0, active)
-        .filter((n) => !["end", "branch", "validate"].includes(n.type))
-        .map((n) => n.key ?? "input"),
-    ),
-  );
+  const variables = pathVariables[active] ?? [];
   function load(definition: Definition) {
     setDraft(structuredClone(definition));
     setActive(0);
@@ -553,6 +381,11 @@ export function Workflows({ project }: { project: string }) {
                     Welcome and collect information
                   </option>
                   <option value="routing">Route a request</option>
+                  <option value="consent">
+                    Permission before collecting a request
+                  </option>
+                  <option value="triage">Support request triage</option>
+                  <option value="feedback">Collect feedback</option>
                   <option value="blank">Start from scratch</option>
                 </select>
               </label>
@@ -893,6 +726,7 @@ export function Workflows({ project }: { project: string }) {
               {selected ? "Save new version" : "Save workflow"}
             </button>
           </div>
+          <WorkflowDraftPreview definition={draft} problems={problems} />
           <details>
             <summary>Validated JSON source</summary>
             <pre>{JSON.stringify(draft, null, 2)}</pre>

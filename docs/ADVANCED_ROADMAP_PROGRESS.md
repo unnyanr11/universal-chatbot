@@ -177,3 +177,20 @@ Public workspaces now default to external runtimes. The shared application retai
   mistaken for verified public deployment. No write, paid generation, automatic fix or polling.
 - Existing installation diagnostics aggregate active source status and issue count in SQL and
   return only the 20 newest issue titles/messages, not every document model.
+
+### Browser-only workflow draft preview
+
+- Three additional built-in starting templates: permission before collecting a request,
+  support request triage, and conversational feedback. All use bounded conversational nodes
+  and are editable drafts; none automatically creates tickets, sends notifications, activates
+  triggers or publishes. Feedback is conversation text, not the separate rating counter.
+- The builder's variable picker now offers only variables guaranteed on every incoming path.
+  Local checks also identify missing final End, invalid step connections and oversized/unsafe
+  scalar values. Existing server validation remains authoritative on save.
+- Preview conversational draft paths using typed example inputs, before saving a version.
+  Shows actual matched/otherwise destinations, visited steps, messages, waiting inputs and
+  failed validation. No API request, model call, workflow history write or database migration.
+  Inputs and results live in component memory and are invalidated by draft edits.
+- The preview is intentionally not the public chat transport: no trigger matching,
+  live publication, provider calls, response-length limits or external tools are simulated.
+  Booking and knowledge/service lookup nodes require the existing saved dry run.

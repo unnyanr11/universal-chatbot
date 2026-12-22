@@ -217,3 +217,7 @@ central telemetry. See [runtime health](docs/USER_OWNED_RUNTIME.md#visual-runtim
 **Guided troubleshooting:** open Runtime health and follow Setup and troubleshooting to
 review resources, indexing, AI configuration, request budget and public installation.
 The checks are read-only and use existing customer-runtime endpoints on demand.
+
+**Browser-only workflow preview:** use the consent, support triage and feedback starter
+templates or a custom conversation graph, then preview conditional paths before saving.
+No model requests, database writes or live actions are required for the local preview.

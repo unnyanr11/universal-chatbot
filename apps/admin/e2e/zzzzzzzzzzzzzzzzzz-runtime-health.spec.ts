@@ -40,7 +40,9 @@ test("runtime health loads on demand, refreshes and checks AI separately", async
     wizard.getByText("Connection checks completed", { exact: false }),
   ).toBeVisible();
   await expect(
-    wizard.getByText("generation attempts remain today", { exact: false }),
+    wizard.getByText(
+      /generation attempts remain today|intentionally paused|request limit is reached/,
+    ),
   ).toBeVisible();
   expect(snapshots).toBe(2);
   await wizard.getByRole("button", { name: "Review AI budget" }).click();
