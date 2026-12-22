@@ -129,7 +129,9 @@ function ProviderConnection({
           rate limited or too slow in Automatic mode. Both attempts use your
           daily AI allowance and may incur charges. Saving activates the backup
           immediately; disconnect it to turn failover off. With a backup, the
-          primary gets up to 35 seconds within a 65-second total deadline.
+          first model gets up to 35 seconds within a 65-second total deadline.
+          You can optionally enable lower-rate routing for simple questions in
+          assistant configuration.
         </p>
       ) : (
         <>

@@ -9,6 +9,7 @@ export type Config = {
   font_family?: string;
   tone: string;
   reuse_answers?: boolean;
+  routing_policy?: "primary_first" | "economy";
   timezone: string;
   languages: string[];
   suggested_questions: string[];
@@ -182,6 +183,30 @@ export function Settings({
         Automatic mode can reuse a recent answer for the same visitor, exact
         question and published sources. Conversation history and personal
         preferences are never cached. Publish changes to apply this setting.
+      </p>
+      <label>
+        AI model routing
+        <select
+          value={draft.routing_policy ?? "primary_first"}
+          onChange={(event) =>
+            setDraft({
+              ...draft,
+              routing_policy:
+                event.target.value === "economy" ? "economy" : "primary_first",
+            })
+          }
+        >
+          <option value="primary_first">Primary first (recommended)</option>
+          <option value="economy">
+            Prefer lower rates for simple questions
+          </option>
+        </select>
+      </label>
+      <p className="fine">
+        Economy mode uses your connected backup model for certain short, simple
+        questions when both connections have matching saved token rates and the
+        backup has lower rates. Other questions use the primary model. Actual
+        costs and answer quality can vary. Save and publish to apply.
       </p>
       <div className="button-row">
         <button disabled={job.busy || !dirty} onClick={save}>

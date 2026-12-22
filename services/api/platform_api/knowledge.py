@@ -747,7 +747,7 @@ async def chat(
             + body.text
         )
         from .providers import resolve_provider
-        from .routing import BackupPlan, complete
+        from .routing import BackupPlan, complete, primary_stamp, simple_question
 
         try:
             provider = resolve_provider(request, db, scope[0].id)
@@ -818,10 +818,20 @@ async def chat(
                             preview_mode,
                             evidence,
                         )
-                db.rollback()
-                generated, used_backup = await complete(
-                    request, assistant_id, provider, prompt, backup
+                economy_stamp = (
+                    primary_stamp(db, assistant_id)
+                    if backup is not None
+                    and config.get("routing_policy") == "economy"
+                    and not history
+                    and not preferences
+                    and simple_question(body.text, evidence)
+                    else None
                 )
+                db.rollback()
+                generated, route_mode = await complete(
+                    request, assistant_id, provider, prompt, backup, economy_stamp
+                )
+                used_backup = route_mode in {"backup", "economy"}
         except (ProviderUnavailable, TimeoutError) as exc:
             db.rollback()
             if body.mode != "auto":
@@ -844,7 +854,7 @@ async def chat(
                 if cached_message_id:
                     selected_mode = "cached"
                 elif used_backup:
-                    selected_mode = "backup"
+                    selected_mode = route_mode
                 else:
                     cache_candidate = cache_key is not None
             elif body.mode == "auto":
@@ -914,7 +924,7 @@ async def chat(
     if len(active) != len(evidence):
         answer, active = "The sources changed. Please ask again.", []
         cache_candidate = False
-        if selected_mode in {"cached", "backup"}:
+        if selected_mode in {"cached", "backup", "economy"}:
             selected_mode = "extractive"
     if handoff:
         cache_candidate = False

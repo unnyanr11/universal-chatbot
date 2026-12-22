@@ -106,6 +106,8 @@ Alternatively bootstrap an empty database with `docker compose run --rm api pyth
 
 Select OpenAI, Gemini, Claude, Kimi, NVIDIA, DeepSeek or a custom compatible service in the setup wizard, or configure an assistant in **Settings → AI provider**. Settings keys are encrypted and write-only. Owners/administrators can save, replace, test and remove credentials. Connection tests make small actual requests; provider charges apply according to your account. Cloud generation sends relevant questions/source/context text to that provider.
 
+Optional **economy routing**: configure two saved AI connections, set the input and output prices for each under token usage, then save and publish the economy routing policy in assistant configuration. Automatic mode considers the lower-rate backup only for short, single-passage English questions without prior conversation context or preferences. Both rates must be current, neither may be higher, and the output cap cannot increase. All other questions use primary-first routing. A transient economy failure can try the unchanged primary once; both attempts count toward the same daily allowance. Exact FAQ and reusable answers still bypass generation. Rate comparisons are estimates, not a guarantee of actual savings or answer quality. Users' own runtime performs the calls and stores usage.
+
 See [PROVIDERS.md](docs/PROVIDERS.md) for configuration, custom endpoint approval, secure key storage, error handling and explicit live-account testing limits. Embeddings remain local, or use lexical retrieval without embeddings. No cloud API key was supplied for live cloud-provider acceptance in this work; offline adapter contracts and browser configuration are tested separately.
 
 ## Enable local models

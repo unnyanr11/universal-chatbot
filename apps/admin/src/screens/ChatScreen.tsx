@@ -104,7 +104,9 @@ export function ChatScreen({ studio }: { studio: StudioState }) {
                               ? "REUSED AI ANSWER · CHECK SOURCES"
                               : m.mode === "backup"
                                 ? "BACKUP AI ANSWER · CHECK SOURCES"
-                                : "ASSISTANT · CHECK SOURCES"}
+                                : m.mode === "economy"
+                                  ? "LOWER-RATE AI ANSWER · CHECK SOURCES"
+                                  : "ASSISTANT · CHECK SOURCES"}
               </small>
               <p>{m.text}</p>
               {m.action && (
