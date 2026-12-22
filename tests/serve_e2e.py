@@ -22,8 +22,9 @@ def main():
         os.environ["DEMO_PASSWORD"] = "synthetic-e2e-password"
         migrate(os.environ["DATABASE_URL"])
         seed()
-        from platform_api.app import passwords
+        from platform_api.app import create_app, passwords
         from platform_api.database import (
+            LoginWindow,
             Membership,
             Organization,
             Project,
@@ -52,8 +53,22 @@ def main():
         worker = subprocess.Popen([sys.executable, "-m", "platform_api.worker"])
         try:
             import uvicorn
+            from sqlalchemy import delete
 
-            uvicorn.run("platform_api.app:create_app", factory=True, host="127.0.0.1", port=8000)
+            app = create_app(os.environ["DATABASE_URL"])
+
+            @app.middleware("http")
+            async def isolate_synthetic_login_budget(request, call_next):
+                # The serial browser suite intentionally signs into one loopback
+                # test database many times. Its timing must not exhaust the
+                # production minute budget; test_foundation exercises that
+                # durable limit on the unmodified application.
+                if request.method == "POST" and request.url.path == "/v1/sessions":
+                    with app.state.sessions.begin() as db:
+                        db.execute(delete(LoginWindow).where(LoginWindow.key.like("login:%")))
+                return await call_next(request)
+
+            uvicorn.run(app, host="127.0.0.1", port=8000)
         finally:
             worker.terminate()
             worker.wait(timeout=10)
