@@ -43,7 +43,7 @@ def test_top_k_ties_and_empty_search_skip_hydration(setup):
         assert all(item["title"] == "Synthetic repeated passages" for item in results)
         assert any("documents.title" in statement for statement in queries)
         # The corpus metadata lookup does not transfer titles or source text.
-        corpora = [statement for statement in queries if "SELECT anon_1.chunk_id" in statement]
+        corpora = [statement for statement in queries if "bounded_corpus AS" in statement]
         assert corpora and all("documents.title" not in statement for statement in corpora)
         queries.clear()
         with app.state.sessions() as db:

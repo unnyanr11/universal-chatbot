@@ -37,7 +37,7 @@ def reserve(sessions, assistant_id):
         row = AssistantUsage
         current = case((row.day >= day, row.attempts), else_=0)
         statement = insert_for(db, assistant_id, day, attempts=1, total_attempts=1)
-        result = db.execute(
+        admitted = db.scalar(
             statement.on_conflict_do_update(
                 index_elements=[row.assistant_id],
                 set_={
@@ -46,9 +46,9 @@ def reserve(sessions, assistant_id):
                     "total_attempts": row.total_attempts + 1,
                 },
                 where=current < row.daily_limit,
-            )
+            ).returning(row.assistant_id)
         )
-        if result.rowcount != 1:
+        if admitted is None:
             raise ProviderUnavailable(code="AI_DAILY_LIMIT_REACHED")
     return day
 
@@ -93,20 +93,21 @@ def configure(body: UsageInput, scope=Depends(assistant_scope), db=Depends(datab
     )
     # A new policy starts at revision zero; attempts do not change its revision.
     if body.revision == 0:
-        result = db.execute(
+        changed = db.scalar(
             statement.on_conflict_do_update(
                 index_elements=[row.assistant_id],
                 set_={"daily_limit": body.daily_limit, "revision": 1},
                 where=row.revision == 0,
-            )
+            ).returning(row.assistant_id)
         )
     else:
-        result = db.execute(
+        changed = db.scalar(
             update(row)
             .where(row.assistant_id == assistant_id, row.revision == body.revision)
             .values(daily_limit=body.daily_limit, revision=body.revision + 1)
+            .returning(row.assistant_id)
         )
-    if result.rowcount != 1:
+    if changed is None:
         raise HTTPException(409, "USAGE_REVISION_CHANGED")
     from .management import audit
 
