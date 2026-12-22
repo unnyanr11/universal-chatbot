@@ -151,6 +151,7 @@ class ChatInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = None
+    share_for_improvement: bool = Field(default=False, strict=True)
     mode: str = Field(default="extractive", pattern="^(extractive|local|model|auto)$")
     retrieval: str = Field(default="lexical", pattern="^(lexical|semantic|hybrid|auto)$")
 
@@ -672,6 +673,9 @@ async def chat(
         selected_mode = (
             ("model" if evidence else "extractive") if body.mode == "auto" else body.mode
         )
+    gap_reason = "faq_conflict" if selected_mode == "faq_conflict" else ""
+    if not evidence and not direct:
+        gap_reason = "no_sources"
     cache_key = cached_message_id = None
     published_number = 0
     settings_revision = 0
@@ -751,6 +755,7 @@ async def chat(
                     prompt,
                     provider=provider,
                     mode=selected_mode,
+                    share_for_improvement=body.share_for_improvement,
                 )
             assistant_id = scope[0].id
             # Reuse only published, context-free automatic answers from this
@@ -913,7 +918,8 @@ async def chat(
     if handoff:
         cache_candidate = False
         selected_mode = "handoff"
-    db.add(Message(conversation_id=conversation_id, role="user", text=body.text))
+    question_record = Message(conversation_id=conversation_id, role="user", text=body.text)
+    db.add(question_record)
     answer_record = Message(
         conversation_id=conversation_id,
         role="assistant",
@@ -923,6 +929,10 @@ async def chat(
     db.add(answer_record)
     db.flush()
     answer_id = answer_record.id
+    if body.share_for_improvement and not handoff:
+        from .knowledge_gaps import record_sample
+
+        record_sample(db, scope[0].id, session_digest, question_record, answer_record, gap_reason)
     db.commit()
     if cache_candidate and cache_key is not None:
         cache.remember(cache_key, answer_id)

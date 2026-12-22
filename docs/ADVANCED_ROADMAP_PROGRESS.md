@@ -18,7 +18,7 @@ This release extends the existing no-code builder; it does not complete the full
 
 ## Deployment
 
-Run python -m platform_api.migrate (schema 16) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
+Run python -m platform_api.migrate (schema 17) with the deployment's database credentials before introducing this release. OCR is optional, not enabled by default. Public resources must pass the normal publication and guest access steps. Review AI provider data policies separately.
 
 ## Second increment: indexed retrieval, website revision monitoring and answer routing
 

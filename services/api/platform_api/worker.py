@@ -19,6 +19,7 @@ from .database import (
     IntegrationCounter,
     Invitation,
     Job,
+    KnowledgeGapSample,
     Reminder,
     Session,
     UserMemory,
@@ -27,7 +28,12 @@ from .database import (
     environment_database_url,
 )
 from .inference import ProviderUnavailable, embed_texts
-from .runtime_policy import control_plane_only, managed_documents, managed_projects
+from .runtime_policy import (
+    control_plane_only,
+    managed_assistants,
+    managed_documents,
+    managed_projects,
+)
 
 
 def expire_records(db, now):
@@ -53,6 +59,12 @@ def run_once(sessions, *, maintenance=True):
     with sessions.begin() as db:
         if maintenance:
             expire_records(db, now)
+            db.execute(
+                delete(KnowledgeGapSample).where(
+                    KnowledgeGapSample.expires_at <= now,
+                    KnowledgeGapSample.assistant_id.in_(managed_assistants()),
+                )
+            )
             exhausted = list(
                 db.scalars(
                     select(Job).where(

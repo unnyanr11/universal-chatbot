@@ -28,6 +28,7 @@ def chat_stream(
     *,
     provider=None,
     mode="local",
+    share_for_improvement=False,
 ):
     from .knowledge import citations
 
@@ -88,7 +89,10 @@ def chat_stream(
                         "The model did not return valid citations. Please use source passage mode.",
                         [],
                     )
-                db.add(Message(conversation_id=conversation_id, role="user", text=question))
+                question_record = Message(
+                    conversation_id=conversation_id, role="user", text=question
+                )
+                db.add(question_record)
                 answer_record = Message(
                     conversation_id=conversation_id,
                     role="assistant",
@@ -98,6 +102,10 @@ def chat_stream(
                 db.add(answer_record)
                 db.flush()
                 answer_id = answer_record.id
+                if share_for_improvement and not handoff:
+                    from .knowledge_gaps import record_sample
+
+                    record_sample(db, assistant_id, session_digest, question_record, answer_record)
                 db.commit()
             yield event(
                 "result",

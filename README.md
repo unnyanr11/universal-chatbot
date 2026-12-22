@@ -18,6 +18,8 @@ A self-hostable, local-first assistant platform with a React admin application, 
 
 Use **Knowledge → Import multiple FAQs from a spreadsheet** to paste and review up to 20 question/answer rows at a time. Preparation is browser-only; accepted rows use the existing customer-runtime source ingestion. Short exact FAQ matches bypass retrieval, embeddings and generation in Automatic mode; multiple matching approved FAQs return a clarification instead of selecting an answer. Publish after indexing to make newly approved FAQs live.
 
+**Knowledge gaps:** published website visitors can optionally share a single question for improvement. Owners and administrators can review a bounded recent sample of unanswered questions, conflicting FAQs, and negative feedback in Knowledge, and write an approved draft FAQ. No AI analysis, text duplication, visitor identity display, or central workload is required. Private previews and non-consenting sessions are excluded. The runtime excludes obvious contact details but cannot detect all private information; visitors and reviewers should avoid submitting it. Reports expire after 30 days, and conversation deletion removes consent-linked records. Run schema migration 17 on upgraded runtimes.
+
 Source-passage mode is a non-generative baseline: it quotes retrieved passages and does not pretend to be model inference. Generated text cannot create controls, manufacture tool results or execute actions.
 
 ## Ready-to-use setup (recommended)

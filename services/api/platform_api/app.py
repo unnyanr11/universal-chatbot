@@ -314,6 +314,7 @@ def create_app(database_url=None, provider=None):
     from .calendars import router as calendar_router
     from .chat_actions import router as chat_action_router
     from .knowledge import router as knowledge_router
+    from .knowledge_gaps import router as knowledge_gaps_router
     from .management import router as management_router
     from .registry import router as registry_router
     from .support import router as support_router
@@ -347,6 +348,7 @@ def create_app(database_url=None, provider=None):
     app.include_router(runtime_router)
     app.include_router(website_sync_router)
     app.include_router(knowledge_router)
+    app.include_router(knowledge_gaps_router)
     app.include_router(booking_router)
     from pathlib import Path
 

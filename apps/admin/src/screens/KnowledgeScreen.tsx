@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type StudioState } from "../useStudio";
 import { client } from "../model";
+import { KnowledgeGaps } from "../features/KnowledgeGaps";
 import { FAQBatch } from "../features/FAQBatch";
 import { WebsiteSync } from "../features/WebsiteSync";
 import { KnowledgeQuality } from "../features/KnowledgeQuality";
@@ -258,6 +259,19 @@ export function KnowledgeScreen({
           </div>
         )}
       </section>
+      {!simple &&
+        assistant &&
+        ["owner", "administrator"].includes(
+          studio.projects.find((project) => project.id === studio.project)
+            ?.role ?? "",
+        ) && (
+          <KnowledgeGaps
+            key={assistant}
+            assistant={assistant}
+            upload={uploadFiles}
+            disabled={busy}
+          />
+        )}
       {!simple && assistant && (
         <KnowledgeQuality key={assistant} assistant={assistant} />
       )}

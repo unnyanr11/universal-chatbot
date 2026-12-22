@@ -29,6 +29,7 @@ function PublicChat() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversation, setConversation] = useState<string>();
   const [input, setInput] = useState("");
+  const [shareForImprovement, setShareForImprovement] = useState(false);
   const [mode, setMode] = useState("extractive");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -87,6 +88,8 @@ function PublicChat() {
   async function send(text: string) {
     if (!text.trim() || busy || !info) return;
     setInput("");
+    const share = shareForImprovement && !info.preview;
+    setShareForImprovement(false);
     setBusy(true);
     setError("");
     setMessages((old) => [
@@ -100,7 +103,13 @@ function PublicChat() {
       for await (const event of streamChat(
         client,
         assistant,
-        { text, mode, retrieval: "auto", conversation_id: conversation },
+        {
+          text,
+          mode,
+          retrieval: "auto",
+          conversation_id: conversation,
+          ...(share ? { share_for_improvement: true } : {}),
+        },
         controller.current.signal,
       )) {
         if (event.type === "token")
@@ -213,7 +222,7 @@ function PublicChat() {
                           ),
                         );
                         setNotice(
-                          "Feedback saved. Only the rating is shared in aggregate with the owner.",
+                          "Feedback saved. Ratings are counted in aggregate. Questions are included in improvement reports only when you chose to share them.",
                         );
                       } catch (error) {
                         setError(
@@ -273,6 +282,20 @@ function PublicChat() {
                 required
               />
             </label>
+            {!info.preview && (
+              <label className="fine">
+                <input
+                  type="checkbox"
+                  checked={shareForImprovement}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setShareForImprovement(event.target.checked)
+                  }
+                />
+                Share this question with the assistant owner if the answer needs
+                improvement. Do not include personal details.
+              </label>
+            )}
             <div className="button-row">
               {info.preview && (
                 <select

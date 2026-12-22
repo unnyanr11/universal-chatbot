@@ -108,6 +108,7 @@ export class AssistantClient {
     mode: string,
     signal?: AbortSignal,
     retrieval = "lexical",
+    shareForImprovement = false,
   ) {
     return this.request<ChatResult>(
       `/v1/assistants/${encodeURIComponent(assistantId)}/chat`,
@@ -118,6 +119,7 @@ export class AssistantClient {
           conversation_id: conversationId,
           mode,
           retrieval,
+          ...(shareForImprovement ? { share_for_improvement: true } : {}),
         }),
         signal,
       },

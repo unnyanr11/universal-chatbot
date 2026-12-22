@@ -4,7 +4,7 @@ import os
 import time
 from uuid import uuid4
 
-from sqlalchemy import BigInteger, ForeignKey, String, UniqueConstraint, create_engine, event
+from sqlalchemy import BigInteger, ForeignKey, Index, String, UniqueConstraint, create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import NullPool
@@ -173,6 +173,22 @@ class AnswerFeedback(Base):
     )
     helpful: Mapped[bool]
     created_at: Mapped[int] = mapped_column(default=lambda: int(time.time()))
+
+
+class KnowledgeGapSample(Base):
+    """Consent-linked references only; question and answer text stay in messages."""
+
+    __tablename__ = "knowledge_gap_samples"
+    __table_args__ = (Index("ix_gap_assistant_expiry", "assistant_id", "expires_at"),)
+    answer_id: Mapped[str] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    question_id: Mapped[str] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    assistant_id: Mapped[str] = mapped_column(ForeignKey("assistants.id", ondelete="CASCADE"))
+    reason: Mapped[str] = mapped_column(default="")
+    expires_at: Mapped[int] = mapped_column(index=True)
 
 
 class Service(Base):
