@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlsplit
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -662,7 +662,32 @@ def leads(scope=Depends(assistant_scope), db=Depends(database)):
 @router.get("/assistants/{assistant_id}/diagnostics")
 async def diagnostics(request: Request, scope=Depends(assistant_scope), db=Depends(database)):
     require_writer(scope)
-    documents = list(db.scalars(select(Document).where(Document.assistant_id == scope[0].id)))
+    active = (
+        Document.assistant_id == scope[0].id,
+        Document.id.not_in(select(ArchivedDocument.document_id)),
+    )
+    needs_review = or_(Document.status != "ready", Document.error != "")
+    summaries = db.execute(
+        select(
+            Document.status,
+            func.count(),
+            func.sum(case((needs_review, 1), else_=0)),
+        )
+        .where(*active)
+        .group_by(Document.status)
+    ).all()
+    counts = {state: count for state, count, _ in summaries}
+    issue_total = sum(issues or 0 for _, _, issues in summaries)
+    issues = (
+        db.execute(
+            select(Document.title, Document.error)
+            .where(*active, needs_review)
+            .order_by(Document.created_at.desc(), Document.id)
+            .limit(20)
+        ).all()
+        if issue_total
+        else []
+    )
     try:
         provider = await resolve_provider(request, db, scope[0].id).check()
     except ProviderUnavailable:
@@ -673,19 +698,16 @@ async def diagnostics(request: Request, scope=Depends(assistant_scope), db=Depen
     config = integration_record(db, scope[0].id)
     return {
         "provider": provider,
-        "documents": {
-            state: sum(row.status == state for row in documents)
-            for state in {"ready", "queued", "failed"}
-        },
+        "documents": {state: counts.get(state, 0) for state in {"ready", "queued", "failed"}},
         "issues": [
             {
                 "title": row.title,
                 "fix": row.error
                 or "Keep the worker running; delete and re-upload failed documents.",
             }
-            for row in documents
-            if row.status != "ready" or row.error
+            for row in issues
         ],
+        "issues_total": issue_total,
         "integration": config,
         "cloud_test_note": "Configured cloud credentials are not live-verified. Use Test saved provider; charges may apply.",
         "next_steps": [

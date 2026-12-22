@@ -436,7 +436,11 @@ function App() {
             <React.Suspense
               fallback={<p role="status">Opening runtime health…</p>}
             >
-              <RuntimeHealth key={assistant} assistant={assistant} />
+              <RuntimeHealth
+                key={assistant}
+                assistant={assistant}
+                onNavigate={setTab}
+              />
             </React.Suspense>
           )}
         {project && tab === "Support" && (

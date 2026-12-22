@@ -126,3 +126,19 @@ availability or cloud configuration without generating a paid completion. Cloud 
 is not verified credential validity. No polling, history collection, telemetry export or schema
 migration is added. Measurements are local to the API's observed environment, may be unavailable
 on unsupported platforms, and are not production performance or cost benchmarks.
+
+### Guided troubleshooting
+
+In Runtime health, owners and administrators can follow **Setup and troubleshooting**.
+The resource and indexing checks reuse the current snapshot. **Run connection checks** explicitly
+reads the existing provider status, generation-budget and publishing endpoints in parallel.
+Individual failures are reported as not verified; optional source-only mode, paused generation
+budgets, private drafts and disabled guest chat are legitimate choices, not deployment failures.
+Use the suggested Studio navigation buttons to review settings, knowledge, installation and private
+chat. Refreshing the runtime snapshot clears the prior connection-check results.
+
+The checks never change configuration, increase a budget, publish, install a widget, provision
+infrastructure or generate an AI completion. Website reachability and cloud credentials still
+require their existing explicit tests; there is no background polling or central telemetry.
+The older installation diagnostics now use an aggregate and return at most 20 recent active-source
+issues, with an exact total count; archived sources are excluded.

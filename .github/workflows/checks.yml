@@ -20,6 +20,8 @@ jobs:
         working-directory: apps/admin
       - run: npm run build
         working-directory: apps/admin
+      - run: node --test tests/runtimeChecks.test.ts
+        working-directory: apps/admin
       - run: npx tsc -p ../../packages/react-sdk/tsconfig.json
         working-directory: apps/admin
       - run: ruff check .

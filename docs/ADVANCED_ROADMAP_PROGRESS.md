@@ -166,3 +166,14 @@ Public workspaces now default to external runtimes. The shared application retai
   polling, external telemetry, history writes or migration.
 - The AI check distinguishes configured cloud metadata from locally available models. Worker
   status reflects job leases, not a heartbeat; no GPU, remote resource or latency measurement.
+
+### Guided setup and troubleshooting
+
+- Runtime managers receive actionable resource, indexing, AI, budget and public installation
+  checks, with navigation to the relevant Studio screens. Resource and indexing checks reuse
+  the already loaded snapshot. Three existing read-only endpoints are requested only on manual
+  run; partial failures are independent, and switching assistants cancels pending checks.
+- Cloud metadata, source-only mode, intentionally paused limits and private drafts are not
+  mistaken for verified public deployment. No write, paid generation, automatic fix or polling.
+- Existing installation diagnostics aggregate active source status and issue count in SQL and
+  return only the 20 newest issue titles/messages, not every document model.

@@ -1661,3 +1661,28 @@ summary {
   margin: 0;
   font-weight: 600;
 }
+
+.runtime-health .troubleshoot-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.runtime-health .troubleshoot-list h3 {
+  margin: 0;
+}
+.runtime-health .check-state {
+  flex-shrink: 0;
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: #5e615b;
+}
+.runtime-health .check-state.ready {
+  color: #1e5548;
+}
+.runtime-health .check-state.action {
+  color: #a02e25;
+}
+.runtime-health .check-state.review {
+  color: #80570c;
+}

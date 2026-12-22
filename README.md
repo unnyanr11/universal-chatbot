@@ -213,3 +213,7 @@ explains the thresholds, local doctor report and measurement limitations.
 **Runtime health dashboard:** owners and administrators can open Runtime health in Studio for
 on-demand local resource, indexing and AI-configuration diagnostics. No background polling or
 central telemetry. See [runtime health](docs/USER_OWNED_RUNTIME.md#visual-runtime-health).
+
+**Guided troubleshooting:** open Runtime health and follow Setup and troubleshooting to
+review resources, indexing, AI configuration, request budget and public installation.
+The checks are read-only and use existing customer-runtime endpoints on demand.

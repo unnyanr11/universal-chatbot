@@ -7,6 +7,7 @@ export function IntegrationDiagnostics({ assistant }: { assistant: string }) {
     provider: { status: string };
     documents: Record<string, number>;
     issues: { title: string; fix: string }[];
+    issues_total: number;
     next_steps: string[];
     cloud_test_note: string;
   }>(`/v1/assistants/${assistant}/diagnostics`, tick);
@@ -26,6 +27,12 @@ export function IntegrationDiagnostics({ assistant }: { assistant: string }) {
             {data.data.documents.failed || 0} failed
           </p>
           <p className="fine">{data.data.cloud_test_note}</p>
+          {data.data.issues_total > data.data.issues.length && (
+            <p className="fine">
+              Showing {data.data.issues.length} recent issues of{" "}
+              {data.data.issues_total}. Open Knowledge for the full list.
+            </p>
+          )}
           {data.data.issues.map((issue, index) => (
             <p key={index}>
               {issue.title}: {issue.fix}

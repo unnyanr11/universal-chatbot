@@ -2,34 +2,8 @@ import { useState } from "react";
 import { client } from "../model";
 import { ErrorNotice, useResource, useTask } from "./shared";
 
-type Snapshot = {
-  checked_at: number;
-  guard_enabled: boolean;
-  resources: {
-    available_memory_mib: number | null;
-    memory_limit_mib: number | null;
-    cpu_pressure_percent: number | null;
-    busy: boolean;
-    reasons: string[];
-  };
-  indexing: {
-    total: number;
-    ready: number;
-    failed: number;
-    processing: number;
-    queued: number;
-    awaiting_retry: number;
-    unknown: number;
-    ready_with_warning: number;
-  };
-  optimizations: {
-    query_embedding_cache: boolean;
-    shared_embeddings: boolean;
-    sql_semantic_ranking: boolean;
-    hnsw_requested: boolean;
-    embedding_model_configured: boolean;
-  };
-};
+import { type Snapshot } from "./runtimeChecks";
+import { RuntimeTroubleshooting } from "./RuntimeTroubleshooting";
 
 const providerLabels: Record<string, string> = {
   available: "Local model available",
@@ -39,7 +13,13 @@ const providerLabels: Record<string, string> = {
   model_missing: "Local model not installed",
 };
 
-export function RuntimeHealth({ assistant }: { assistant: string }) {
+export function RuntimeHealth({
+  assistant,
+  onNavigate,
+}: {
+  assistant: string;
+  onNavigate: (tab: string) => void;
+}) {
   const root = `/v1/assistants/${assistant}`;
   const [version, setVersion] = useState(0);
   const { data, error } = useResource<Snapshot>(
@@ -146,6 +126,14 @@ export function RuntimeHealth({ assistant }: { assistant: string }) {
           </>
         )}
       </section>
+      {data && (
+        <RuntimeTroubleshooting
+          key={version}
+          assistant={assistant}
+          snapshot={data}
+          onNavigate={onNavigate}
+        />
+      )}
       <section className="panel">
         <h2>Knowledge indexing</h2>
         {counters && (

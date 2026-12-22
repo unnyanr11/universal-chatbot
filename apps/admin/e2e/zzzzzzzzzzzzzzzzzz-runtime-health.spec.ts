@@ -31,4 +31,20 @@ test("runtime health loads on demand, refreshes and checks AI separately", async
     page.getByRole("heading", { name: "Runtime optimization settings" }),
   ).toBeVisible();
   expect(snapshots).toBe(2);
+  const wizard = page.getByRole("region", {
+    name: "Setup and troubleshooting",
+  });
+  await expect(wizard.getByText("Publishing and installation")).toBeVisible();
+  await wizard.getByRole("button", { name: "Run connection checks" }).click();
+  await expect(
+    wizard.getByText("Connection checks completed", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    wizard.getByText("generation attempts remain today", { exact: false }),
+  ).toBeVisible();
+  expect(snapshots).toBe(2);
+  await wizard.getByRole("button", { name: "Review AI budget" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Settings", exact: true }),
+  ).toBeVisible();
 });
