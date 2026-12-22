@@ -236,3 +236,8 @@ download a project-scoped connection entry for your runtime administrator.
 read one approved cell using a customer-owned service account, without a custom API bridge.
 The runtime requests read-only access and caches short-lived OAuth access tokens locally.
 [Authorization and setup](docs/USER_OWNED_RUNTIME.md#native-google-sheets).
+
+**Native Google Calendar and WooCommerce:** check availability for one approved
+calendar window or the public stock flag for one fixed product without a custom API
+bridge. Both adapters run only on the customer runtime, without booking, checkout,
+or database writes. [Setup guide](docs/USER_OWNED_RUNTIME.md#native-google-calendar-and-woocommerce).

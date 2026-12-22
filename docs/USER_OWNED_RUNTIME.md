@@ -263,9 +263,91 @@ The runtime uses Google's official Python authentication library with a fixed to
 endpoint, restricted HTTPS transport, and the spreadsheets.readonly scope. It requests
 one cell using [spreadsheets.values.get](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/get)
 and selects the values field only. OAuth token responses are capped at 16 KiB and cell
-responses at 64 KiB. Tokens are cached in process memory for at most five credential
+responses at 64 KiB. Tokens are cached in process memory for at most five credential-and-scope
 fingerprints, with expiry headroom; cell values are not cached. Revocation/permission
 failures invalidate the cached token, and a changed key creates a new fingerprint.
 No redirects, automatic retries, background sync, or central database changes are
 introduced. Operator-approved live Studio runs may store the selected value in
 customer-owned workflow history. Public-chat execution and write access remain disabled.
+
+### Native Google Calendar and WooCommerce
+
+These two read-only recipes are available under **Tools → Integration marketplace**.
+The browser generates a configuration entry only; an operator must approve and
+install it. Both integrate with the existing **Read external API** workflow step.
+
+#### Google Calendar availability
+
+1. Enable the Google Calendar API in the customer's Google Cloud project and create
+   a dedicated service account. Share only an approved business calendar with that
+   account using free/busy-only viewing access (not event details or editing).
+   Do not grant domain-wide delegation. This adapter uses a service-account key,
+   not interactive Google sign-in or workload identity.
+2. Select **Google Calendar (native)**, enter the explicit calendar ID (email-style),
+   set a 5–1,440 minute window and choose an unused calendar credential slot.
+3. Download the configuration and append it to the existing REST_CONNECTIONS array:
+
+```json
+{
+  "kind": "google_calendar",
+  "id": "calendar",
+  "project_id": "YOUR_PROJECT_ID",
+  "name": "Business availability",
+  "calendar_id": "your-calendar-id@group.calendar.google.com",
+  "minutes": 30,
+  "credential_env": "CALENDAR_SERVICE_ACCOUNT_1"
+}
+```
+
+4. Securely inject the service-account JSON into the chosen
+   CALENDAR_SERVICE_ACCOUNT_1 through CALENDAR_SERVICE_ACCOUNT_5 variable on the
+   customer API process. Compose forwards these only to the API. Never upload,
+   log or commit the key. Recreate or restart the API, refresh approved
+   connections, and explicitly test.
+
+The adapter uses the [Google Calendar Freebusy query](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query)
+with the calendar.events.freebusy OAuth scope. Each invocation checks one explicit
+calendar for the window starting at the runtime's current UTC time. It returns
+true only when no overlapping busy periods are reported. A provider permission
+error, missing calendar, group expansion or malformed response fails closed.
+An empty calendar is not proof of business opening hours or a guaranteed bookable slot.
+No events are listed, created, changed or booked, and event times are not returned
+to Studio. Tokens are cached by credential **and scope** in the existing bounded
+Google token cache; no access token can be reused across Calendar and Sheets scopes.
+Responses are capped at 64 KiB; there is no background polling or automatic retry.
+
+#### WooCommerce stock status
+
+1. Ensure the customer store's WooCommerce Store API is available publicly over
+   HTTPS and the intended product is published and not password protected.
+2. Select **WooCommerce (native)**. Enter the WordPress site base URL (including a
+   simple installation subdirectory if applicable) and a single numeric product ID.
+   Do not enter admin URLs, keys, cookies or other credentials.
+3. Download and append the entry to the existing REST_CONNECTIONS array:
+
+```json
+{
+  "kind": "woocommerce",
+  "id": "inventory",
+  "project_id": "YOUR_PROJECT_ID",
+  "name": "Public stock status",
+  "store_url": "https://shop.example.com",
+  "product_id": 42
+}
+```
+
+4. Recreate or restart the customer API, refresh approved connections and explicitly test.
+
+The adapter performs one unauthenticated [Store API product lookup](https://developer.woocommerce.com/docs/apis/store-api/resources-endpoints/products/)
+using WordPress's [_fields parameter](https://developer.wordpress.org/rest-api/using-the-rest-api/global-parameters/)
+to request only the ID, stock flag and password-protection flag. It requires a
+compatible WooCommerce version exposing these fields, checks the returned ID and
+rejects missing or password-protected products. It returns only the boolean stock
+flag, not quantity, price, customer data, cart or order information. This is not a
+purchase, delivery or fulfillment guarantee. DNS pinning, no redirects and a
+16 KiB response cap apply. There is no provider credential or cache of stock values.
+
+Neither connector uses a central proxy or changes the database schema. Calls occur
+only during explicit connection tests or live private Studio workflow runs, not dry
+runs or public chat. The existing per-process two-request gate and project isolation
+remain in force. Customer-owned workflow history may store the returned boolean.

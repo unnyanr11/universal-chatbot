@@ -20,7 +20,7 @@ jobs:
         working-directory: apps/admin
       - run: npm run build
         working-directory: apps/admin
-      - run: node --test tests/runtimeChecks.test.ts tests/workflowPreview.test.ts tests/integrationRecipes.test.ts tests/sheetsDraft.test.ts
+      - run: node --test tests/runtimeChecks.test.ts tests/workflowPreview.test.ts tests/integrationRecipes.test.ts tests/sheetsDraft.test.ts tests/businessDraft.test.ts
         working-directory: apps/admin
       - run: npx tsc -p ../../packages/react-sdk/tsconfig.json
         working-directory: apps/admin

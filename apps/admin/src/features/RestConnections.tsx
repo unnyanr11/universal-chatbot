@@ -13,7 +13,7 @@ type Connection = {
   name: string;
   field: string;
   credential_required: boolean;
-  kind?: "google_sheets";
+  kind?: "google_sheets" | "google_calendar" | "woocommerce";
 };
 type Result = { id: string; value: string | number | boolean };
 
@@ -87,6 +87,10 @@ export function RestConnections({ project }: { project: string }) {
               <p className="fine">
                 {connection.kind === "google_sheets" ? (
                   "Returns one approved Google Sheets cell."
+                ) : connection.kind === "google_calendar" ? (
+                  "Returns whether the configured calendar window is free."
+                ) : connection.kind === "woocommerce" ? (
+                  "Returns the public product stock flag."
                 ) : (
                   <>
                     Returns field <b>{connection.field}</b>.

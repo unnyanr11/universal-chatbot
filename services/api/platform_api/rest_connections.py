@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from threading import BoundedSemaphore
 from typing import Literal
 from urllib.parse import urlsplit
@@ -64,6 +65,44 @@ class SheetsConnection(ConnectionBase):
         return value
 
 
+class CalendarConnection(ConnectionBase):
+    kind: Literal["google_calendar"]
+    calendar_id: str = Field(pattern=r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+$", max_length=254)
+    minutes: int = Field(ge=5, le=1440)
+    credential_env: str = Field(pattern=r"^CALENDAR_SERVICE_ACCOUNT_[1-5]$")
+
+
+class WooCommerceConnection(ConnectionBase):
+    kind: Literal["woocommerce"]
+    store_url: str = Field(min_length=1, max_length=500)
+    product_id: int = Field(ge=1, le=2**53 - 1)
+
+    @field_validator("store_url")
+    @classmethod
+    def valid_base(cls, value):
+        parts = urlsplit(value)
+        if (
+            parts.scheme != "https"
+            or not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+            or parts.port not in {None, 443}
+            or any(c.isspace() or ord(c) < 32 or c in "?#\\" for c in value)
+            or not re.fullmatch(r"/?(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]*/?", parts.path)
+        ):
+            raise ValueError(
+                "Expected an HTTPS store base URL with no credentials, query or fragment"
+            )
+        return value.rstrip("/")
+
+
+_NATIVE = {
+    "google_sheets": SheetsConnection,
+    "google_calendar": CalendarConnection,
+    "woocommerce": WooCommerceConnection,
+}
+
+
 def configured_connections():
     raw = os.getenv("REST_CONNECTIONS", "[]") or "[]"
     try:
@@ -72,14 +111,18 @@ def configured_connections():
         entries = json.loads(raw)
         if not isinstance(entries, list) or len(entries) > 20:
             raise ValueError
-        catalog = [
-            (
-                SheetsConnection
-                if isinstance(row, dict) and row.get("kind") == "google_sheets"
-                else Connection
-            ).model_validate(row)
-            for row in entries
-        ]
+        catalog = []
+        for row in entries:
+            if not isinstance(row, dict):
+                raise ValueError
+            kind = row.get("kind")
+            if kind is None and "kind" not in row:
+                model = Connection
+            elif isinstance(kind, str) and kind in _NATIVE:
+                model = _NATIVE[kind]
+            else:
+                raise ValueError
+            catalog.append(model.model_validate(row))
         if len({(c.project_id, c.id) for c in catalog}) != len(catalog):
             raise ValueError
         return catalog
@@ -113,6 +156,14 @@ def execute(connection):
             from .sheets_connector import read_cell
 
             return read_cell(connection)
+        if isinstance(connection, CalendarConnection):
+            from .business_connectors import calendar_available
+
+            return calendar_available(connection)
+        if isinstance(connection, WooCommerceConnection):
+            from .business_connectors import product_in_stock
+
+            return product_in_stock(connection)
         return execute_rest(connection)
     finally:
         _gate.release()
@@ -150,29 +201,32 @@ def execute_rest(connection):
         raise HTTPException(502, "REST_CONNECTION_RESPONSE_INVALID") from None
 
 
+def public_connection(connection):
+    if isinstance(connection, SheetsConnection):
+        field, credential = "approved cell", True
+    elif isinstance(connection, CalendarConnection):
+        field, credential = "calendar available", True
+    elif isinstance(connection, WooCommerceConnection):
+        field, credential = "product in stock", False
+    else:
+        return {
+            "id": connection.id,
+            "name": connection.name,
+            "field": connection.field,
+            "credential_required": bool(connection.token_env),
+        }
+    return {
+        "id": connection.id,
+        "name": connection.name,
+        "field": field,
+        "credential_required": credential,
+        "kind": connection.kind,
+    }
+
+
 @router.get("/rest-connections")
 def catalog(scope=Depends(project_scope), db=Depends(database)):
-    return {
-        "items": [
-            (
-                {
-                    "id": c.id,
-                    "name": c.name,
-                    "field": "approved cell",
-                    "credential_required": True,
-                    "kind": "google_sheets",
-                }
-                if isinstance(c, SheetsConnection)
-                else {
-                    "id": c.id,
-                    "name": c.name,
-                    "field": c.field,
-                    "credential_required": bool(c.token_env),
-                }
-            )
-            for c in project_connections(scope, db)
-        ]
-    }
+    return {"items": [public_connection(c) for c in project_connections(scope, db)]}
 
 
 @router.post("/rest-connections/{connection_id}/test")

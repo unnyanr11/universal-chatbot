@@ -102,6 +102,50 @@ test("integration recipe setup and export never execute external requests or wri
       "Configuration downloaded. Authorization is still required.",
     ),
   ).toBeVisible();
+
+  await market
+    .getByRole("button", { name: /Google Calendar \(native\)/ })
+    .click();
+  await market
+    .getByLabel("Calendar ID")
+    .fill("business@group.calendar.google.com");
+  await market.getByLabel("Availability window (minutes)").fill("60");
+  const calendarDownload = page.waitForEvent("download");
+  await market
+    .getByRole("button", { name: "Download Calendar configuration" })
+    .click();
+  const calendarConfig = JSON.parse(
+    await readFile(await (await calendarDownload).path(), "utf8"),
+  );
+  expect(calendarConfig).toEqual({
+    kind: "google_calendar",
+    id: "google-calendar",
+    project_id: entry.project_id,
+    name: "Google Calendar availability",
+    calendar_id: "business@group.calendar.google.com",
+    minutes: 60,
+    credential_env: "CALENDAR_SERVICE_ACCOUNT_1",
+  });
+  await market.getByRole("button", { name: /WooCommerce \(native\)/ }).click();
+  await market
+    .getByLabel("Public store URL")
+    .fill("https://shop.example.test/store/");
+  await market.getByLabel("Published product ID").fill("42");
+  const storeDownload = page.waitForEvent("download");
+  await market
+    .getByRole("button", { name: "Download WooCommerce configuration" })
+    .click();
+  const storeConfig = JSON.parse(
+    await readFile(await (await storeDownload).path(), "utf8"),
+  );
+  expect(storeConfig).toEqual({
+    kind: "woocommerce",
+    id: "woocommerce-stock",
+    project_id: entry.project_id,
+    name: "WooCommerce inventory",
+    store_url: "https://shop.example.test/store",
+    product_id: 42,
+  });
   expect(catalogReads).toBe(1);
   expect(unexpected).toEqual([]);
 });

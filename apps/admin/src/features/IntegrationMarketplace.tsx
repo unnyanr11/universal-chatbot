@@ -10,6 +10,8 @@ import {
 } from "./integrationRecipes";
 import { downloadJson } from "./shared";
 import { GoogleSheetsSetup } from "./GoogleSheetsSetup";
+import { NativeBusinessSetup } from "./NativeBusinessSetup";
+import type { BusinessKind } from "./businessDraft";
 
 export function IntegrationMarketplace({
   project,
@@ -19,14 +21,14 @@ export function IntegrationMarketplace({
   usedIds: readonly string[];
 }) {
   const [recipe, setRecipe] = useState<Recipe>();
-  const [nativeSheets, setNativeSheets] = useState(false);
+  const [native, setNative] = useState<"google_sheets" | BusinessKind>();
   const [draft, setDraft] = useState<ConnectionDraft>();
   const [sample, setSample] = useState("");
   const [showErrors, setShowErrors] = useState(false);
   const [exported, setExported] = useState(false);
   const [sampleChecked, setSampleChecked] = useState(false);
   function select(next: Recipe) {
-    setNativeSheets(false);
+    setNative(undefined);
     setRecipe(next);
     setDraft(draftFor(next));
     setSample(JSON.stringify({ [next.field]: next.example }, null, 2));
@@ -48,24 +50,43 @@ export function IntegrationMarketplace({
     <section className="panel" aria-label="Integration marketplace">
       <h2>Integration marketplace</h2>
       <p>
-        Connect a native Google Sheets source or choose a starter for your own
-        read-only API. Your runtime administrator approves connections.
+        Connect a native data source or choose a starter for your own read-only
+        API. Your runtime administrator approves connections.
       </p>
       <div className="integration-recipes">
-        <button
-          type="button"
-          aria-pressed={nativeSheets}
-          onClick={() => {
-            setNativeSheets(true);
-            setRecipe(undefined);
-            setDraft(undefined);
-          }}
-        >
-          <strong>Google Sheets (native)</strong>
-          <small>
-            Direct read-only cell access with a customer service account.
-          </small>
-        </button>
+        {(
+          [
+            [
+              "google_sheets",
+              "Google Sheets (native)",
+              "Direct read-only cell access with a customer service account.",
+            ],
+            [
+              "google_calendar",
+              "Google Calendar (native)",
+              "Check one approved calendar's free/busy availability.",
+            ],
+            [
+              "woocommerce",
+              "WooCommerce (native)",
+              "Read one public product's stock status.",
+            ],
+          ] as const
+        ).map(([kind, title, description]) => (
+          <button
+            type="button"
+            key={kind}
+            aria-pressed={native === kind}
+            onClick={() => {
+              setNative(kind);
+              setRecipe(undefined);
+              setDraft(undefined);
+            }}
+          >
+            <strong>{title}</strong>
+            <small>{description}</small>
+          </button>
+        ))}
         {recipes.map((item) => (
           <button
             type="button"
@@ -78,8 +99,16 @@ export function IntegrationMarketplace({
           </button>
         ))}
       </div>
-      {nativeSheets && (
+      {native === "google_sheets" && (
         <GoogleSheetsSetup project={project} usedIds={usedIds} />
+      )}
+      {(native === "google_calendar" || native === "woocommerce") && (
+        <NativeBusinessSetup
+          key={native}
+          kind={native}
+          project={project}
+          usedIds={usedIds}
+        />
       )}
       {recipe && draft && (
         <div className="integration-setup">

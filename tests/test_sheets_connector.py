@@ -236,3 +236,32 @@ def test_expired_token_is_not_reused(monkeypatch, credential):
     sheets_connector._cache[key] = (first, -1)
     assert sheets_connector.access_token(ROW["credential_env"]) != first
     assert calls == [sheets_connector.TOKEN_URI, sheets_connector.TOKEN_URI]
+
+
+def test_google_token_cache_is_scope_specific(monkeypatch, credential):
+    from platform_api.business_connectors import CALENDAR_SCOPE
+
+    scopes = []
+
+    def fetch(url, **kwargs):
+        encoded = parse_qs(kwargs["body"].decode())["assertion"][0].split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+        scopes.append(claims["scope"])
+        return (
+            200,
+            "application/json",
+            json.dumps({"access_token": f"token-{len(scopes)}", "expires_in": 3600}).encode(),
+            url,
+        )
+
+    monkeypatch.setattr(sheets_connector, "fetch", fetch)
+    slot = ROW["credential_env"]
+    sheets = sheets_connector.access_token(slot)
+    calendar = sheets_connector.access_token(slot, scope=CALENDAR_SCOPE, error_prefix="CALENDAR")
+    assert sheets != calendar
+    assert sheets_connector.access_token(slot) == sheets
+    assert (
+        sheets_connector.access_token(slot, scope=CALENDAR_SCOPE, error_prefix="CALENDAR")
+        == calendar
+    )
+    assert scopes == [sheets_connector.SCOPE, CALENDAR_SCOPE]

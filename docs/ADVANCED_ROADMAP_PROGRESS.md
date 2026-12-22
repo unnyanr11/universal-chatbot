@@ -234,3 +234,16 @@ Public workspaces now default to external runtimes. The shared application retai
 - Service account setup and spreadsheet Viewer sharing require the customer operator;
   no interactive user OAuth, ADC/workload identity, whole-sheet reads, public-chat triggers
   or write operations.
+
+### Native calendar and commerce adapters
+
+- Native Google Calendar free/busy boolean for a fixed approved calendar and
+  bounded rolling window (5–1,440 minutes), using the restricted free/busy scope.
+- Native WooCommerce public product stock boolean using the Store API and field
+  projection, no credentials or checkout access. Protected/missing or mismatched
+  products fail closed.
+- Browser-only configuration recipes, dedicated calendar credential slots, fixed
+  destinations, scope-separated Google token cache, bounded payloads, no retries,
+  and existing project/concurrency restrictions. No database schema changes.
+- No event details, booking creation, public-chat actions, purchases, orders,
+  inventory mutations, or native Shopify integration.

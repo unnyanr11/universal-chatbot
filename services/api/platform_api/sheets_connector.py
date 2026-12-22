@@ -43,11 +43,11 @@ def token_request(url, method="GET", body=None, headers=None, **kwargs):
         raise TransportError("Google authorization unavailable") from None
 
 
-def access_token(slot):
+def access_token(slot, *, scope=SCOPE, error_prefix="SHEETS"):
     raw = os.getenv(slot, "")
     if not raw or len(raw) > 16384:
-        raise HTTPException(503, "SHEETS_CREDENTIAL_UNAVAILABLE")
-    digest = hashlib.sha256(raw.encode()).digest()
+        raise HTTPException(503, f"{error_prefix}_CREDENTIAL_UNAVAILABLE")
+    digest = hashlib.sha256((scope + "\0" + raw).encode()).digest()
     # All refreshes are serialized; only short-lived tokens, not credential objects,
     # are cached. A configuration change naturally invalidates a cache key.
     with _lock:
@@ -66,7 +66,7 @@ def access_token(slot):
             ):
                 raise ValueError
             credentials = service_account.Credentials.from_service_account_info(
-                info, scopes=[SCOPE], always_use_jwt_access=False
+                info, scopes=[scope], always_use_jwt_access=False
             )
             credentials.refresh(token_request)
             token = credentials.token
@@ -98,7 +98,14 @@ def access_token(slot):
             OverflowError,
             RecursionError,
         ):
-            raise HTTPException(502, "SHEETS_AUTHORIZATION_FAILED") from None
+            raise HTTPException(502, f"{error_prefix}_AUTHORIZATION_FAILED") from None
+
+
+def invalidate_token(token):
+    with _lock:
+        for key, (value, _) in list(_cache.items()):
+            if value == token:
+                _cache.pop(key, None)
 
 
 def read_cell(connection):
@@ -120,10 +127,7 @@ def read_cell(connection):
         )
         if status in (401, 403):
             # Revocation or permission failure must be visible. Do not retry automatically.
-            with _lock:
-                for key, (value, _) in list(_cache.items()):
-                    if value == token:
-                        _cache.pop(key, None)
+            invalidate_token(token)
             raise HTTPException(502, "SHEETS_ACCESS_DENIED")
         if status != 200 or media.split(";", 1)[0].strip().lower() != "application/json":
             raise ValueError
