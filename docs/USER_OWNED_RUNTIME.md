@@ -214,3 +214,58 @@ Refresh approved connections in Tools, explicitly test the connection, and add
 The form, examples, validation and export are browser-only; none creates a connection,
 changes the database or contacts an external provider. A real test or explicit live
 Studio workflow may incur costs on the customer's infrastructure.
+
+### Native Google Sheets
+
+Use **Tools → Integration marketplace → Google Sheets (native)**. Unlike the
+generic spreadsheet recipe, this adapter directly calls the Google Sheets API.
+It requires no custom bridge and does not require a publicly shared spreadsheet.
+
+1. In the customer's Google Cloud project, enable the Google Sheets API and create
+   a dedicated service account. See [Google's server-to-server authorization guide](https://developers.google.com/identity/protocols/oauth2/service-account).
+   Avoid broad project roles and domain-wide delegation. The runtime supports service
+   account JSON keys, not interactive Google user sign-in, ADC, or workload identity.
+   If the customer's organization prohibits keys, keep the connector disabled.
+2. Share a dedicated spreadsheet containing only approved non-sensitive information
+   with the service account email as **Viewer**. The OAuth scope is read-only, but
+   Google grants permissions at spreadsheet level, not cell level. The operator
+   must not share sensitive workbooks with this account.
+3. In Studio enter the Google Sheets link or ID, exact tab name and a single cell
+   such as B2. Choose a dedicated credential slot and download the JSON entry.
+4. The runtime administrator appends the entry to the existing REST_CONNECTIONS
+   array. For example:
+
+```json
+{
+  "kind": "google_sheets",
+  "id": "stock",
+  "project_id": "YOUR_PROJECT_ID",
+  "name": "Public stock count",
+  "spreadsheet_id": "YOUR_SPREADSHEET_ID",
+  "sheet_name": "Inventory",
+  "cell": "B2",
+  "credential_env": "SHEETS_SERVICE_ACCOUNT_1"
+}
+```
+
+5. Inject the service account JSON securely into the selected environment variable
+   on the customer's API container/process (five slots are supported).
+   Compose forwards these slots only to the API. Use the customer's secret-management
+   tooling; never paste the key into Studio, a repository, a shared file,
+   logs or screenshots. Preserve existing REST_CONNECTIONS entries. Recreate the
+   API container or restart the process with the updated configuration.
+6. Refresh approved connections, select the Sheets connection and explicitly test it.
+   Add **Read external API** to a Studio workflow and use its scalar result in a branch.
+   Blank cells, ranges, decimals, unsafe integers and strings exceeding 1,000
+   characters are rejected. A failed authorization or read does not silently invent a value.
+
+The runtime uses Google's official Python authentication library with a fixed token
+endpoint, restricted HTTPS transport, and the spreadsheets.readonly scope. It requests
+one cell using [spreadsheets.values.get](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/get)
+and selects the values field only. OAuth token responses are capped at 16 KiB and cell
+responses at 64 KiB. Tokens are cached in process memory for at most five credential
+fingerprints, with expiry headroom; cell values are not cached. Revocation/permission
+failures invalidate the cached token, and a changed key creates a new fingerprint.
+No redirects, automatic retries, background sync, or central database changes are
+introduced. Operator-approved live Studio runs may store the selected value in
+customer-owned workflow history. Public-chat execution and write access remain disabled.

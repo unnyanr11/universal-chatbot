@@ -36,3 +36,6 @@ typing_extensions==4.16.0
 uvicorn==0.54.0
 tzdata==2026.5
 cryptography==50.0.2
+google-auth==2.63.7
+pyasn1==0.6.5
+pyasn1-modules==0.4.2

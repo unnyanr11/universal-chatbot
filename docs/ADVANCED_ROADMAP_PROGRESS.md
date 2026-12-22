@@ -220,3 +220,17 @@ Public workspaces now default to external runtimes. The shared application retai
   entry must be appended and approved by the customer runtime operator.
 - Recipes describe compatible customer-hosted bridges; native platform OAuth, direct
   third-party connectors, write operations and public-chat REST execution are not implemented.
+
+### Native Google Sheets adapter
+
+- Direct one-cell Sheets API reads using customer-owned service account authorization,
+  with a visual URL/ID, tab, cell and credential-slot configuration recipe.
+- Uses Google's official authentication library and fixed, DNS-pinned HTTPS endpoints,
+  the read-only scope, and a bounded per-process short-lived token cache. Cell responses
+  are not cached, credentials never enter Studio, and tests/dry runs never silently
+  use mocked provider data in production.
+- Reuses the project catalog, two-request concurrency gate and explicit live Studio
+  workflow path. No database migration or change in central request execution.
+- Service account setup and spreadsheet Viewer sharing require the customer operator;
+  no interactive user OAuth, ADC/workload identity, whole-sheet reads, public-chat triggers
+  or write operations.

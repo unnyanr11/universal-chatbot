@@ -9,6 +9,7 @@ import {
   type Recipe,
 } from "./integrationRecipes";
 import { downloadJson } from "./shared";
+import { GoogleSheetsSetup } from "./GoogleSheetsSetup";
 
 export function IntegrationMarketplace({
   project,
@@ -18,12 +19,14 @@ export function IntegrationMarketplace({
   usedIds: readonly string[];
 }) {
   const [recipe, setRecipe] = useState<Recipe>();
+  const [nativeSheets, setNativeSheets] = useState(false);
   const [draft, setDraft] = useState<ConnectionDraft>();
   const [sample, setSample] = useState("");
   const [showErrors, setShowErrors] = useState(false);
   const [exported, setExported] = useState(false);
   const [sampleChecked, setSampleChecked] = useState(false);
   function select(next: Recipe) {
+    setNativeSheets(false);
     setRecipe(next);
     setDraft(draftFor(next));
     setSample(JSON.stringify({ [next.field]: next.example }, null, 2));
@@ -45,11 +48,24 @@ export function IntegrationMarketplace({
     <section className="panel" aria-label="Integration marketplace">
       <h2>Integration marketplace</h2>
       <p>
-        Choose a starter for your own API. Each recipe uses an approved
-        read-only JSON endpoint; no third-party account is connected
-        automatically.
+        Connect a native Google Sheets source or choose a starter for your own
+        read-only API. Your runtime administrator approves connections.
       </p>
       <div className="integration-recipes">
+        <button
+          type="button"
+          aria-pressed={nativeSheets}
+          onClick={() => {
+            setNativeSheets(true);
+            setRecipe(undefined);
+            setDraft(undefined);
+          }}
+        >
+          <strong>Google Sheets (native)</strong>
+          <small>
+            Direct read-only cell access with a customer service account.
+          </small>
+        </button>
         {recipes.map((item) => (
           <button
             type="button"
@@ -62,6 +78,9 @@ export function IntegrationMarketplace({
           </button>
         ))}
       </div>
+      {nativeSheets && (
+        <GoogleSheetsSetup project={project} usedIds={usedIds} />
+      )}
       {recipe && draft && (
         <div className="integration-setup">
           <h3>Set up {recipe.title}</h3>

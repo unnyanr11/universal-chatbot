@@ -231,3 +231,8 @@ Public chat and dry runs never contact these services.
 support or custom REST recipe in Tools, validate synthetic response shapes locally and
 download a project-scoped connection entry for your runtime administrator.
 [Setup guide](docs/USER_OWNED_RUNTIME.md#integration-marketplace).
+
+**Native Google Sheets:** use the Google Sheets (native) marketplace recipe to
+read one approved cell using a customer-owned service account, without a custom API bridge.
+The runtime requests read-only access and caches short-lived OAuth access tokens locally.
+[Authorization and setup](docs/USER_OWNED_RUNTIME.md#native-google-sheets).

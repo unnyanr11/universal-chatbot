@@ -3,6 +3,7 @@
 import json
 import os
 from threading import BoundedSemaphore
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,11 +19,14 @@ router = APIRouter(prefix="/v1/projects/{project_id}")
 _gate = BoundedSemaphore(2)
 
 
-class Connection(BaseModel):
+class ConnectionBase(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
     id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")
     project_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
+
+
+class Connection(ConnectionBase):
     url: str = Field(min_length=1, max_length=1000)
     field: str = Field(min_length=1, max_length=80)
     token_env: str = Field(default="", pattern=r"^(REST_TOKEN_[A-Z0-9_]{1,60})?$")
@@ -45,6 +49,21 @@ class Connection(BaseModel):
         return url
 
 
+class SheetsConnection(ConnectionBase):
+    kind: Literal["google_sheets"]
+    spreadsheet_id: str = Field(pattern=r"^[A-Za-z0-9_-]{10,128}$")
+    sheet_name: str = Field(min_length=1, max_length=100)
+    cell: str = Field(pattern=r"^[A-Z]{1,3}[1-9][0-9]{0,6}$")
+    credential_env: str = Field(pattern=r"^SHEETS_SERVICE_ACCOUNT_[1-5]$")
+
+    @field_validator("sheet_name")
+    @classmethod
+    def safe_title(cls, value):
+        if any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("Invalid sheet name")
+        return value
+
+
 def configured_connections():
     raw = os.getenv("REST_CONNECTIONS", "[]") or "[]"
     try:
@@ -53,7 +72,14 @@ def configured_connections():
         entries = json.loads(raw)
         if not isinstance(entries, list) or len(entries) > 20:
             raise ValueError
-        catalog = [Connection.model_validate(row) for row in entries]
+        catalog = [
+            (
+                SheetsConnection
+                if isinstance(row, dict) and row.get("kind") == "google_sheets"
+                else Connection
+            ).model_validate(row)
+            for row in entries
+        ]
         if len({(c.project_id, c.id) for c in catalog}) != len(catalog):
             raise ValueError
         return catalog
@@ -80,6 +106,19 @@ def connection_for(scope, db, connection_id):
 
 
 def execute(connection):
+    if not _gate.acquire(blocking=False):
+        raise HTTPException(503, "REST_CONNECTION_BUSY")
+    try:
+        if isinstance(connection, SheetsConnection):
+            from .sheets_connector import read_cell
+
+            return read_cell(connection)
+        return execute_rest(connection)
+    finally:
+        _gate.release()
+
+
+def execute_rest(connection):
     token = os.getenv(connection.token_env, "") if connection.token_env else ""
     if connection.token_env and (
         not token or len(token) > 4096 or any(ord(c) < 33 or ord(c) > 126 for c in token)
@@ -88,39 +127,49 @@ def execute(connection):
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
-    if not _gate.acquire(blocking=False):
-        raise HTTPException(503, "REST_CONNECTION_BUSY")
     try:
-        try:
-            status, kind, payload, _ = fetch(
-                connection.url, headers=headers, allow_redirects=False, max_bytes=65536
-            )
-            media = kind.split(";", 1)[0].strip().lower()
-            if status != 200 or not (media == "application/json" or media.endswith("+json")):
-                raise ValueError
-            data = json.loads(payload)
-            if not isinstance(data, dict):
-                raise ValueError
-            value = data[connection.field]
-            if (
-                type(value) not in (str, int, bool)
-                or (type(value) is int and abs(value) > 2**53 - 1)
-                or (type(value) is str and len(value) > 1000)
-                or (token and token in str(value))
-            ):
-                raise ValueError
-            return value
-        except (RemoteError, ValueError, KeyError, RecursionError, UnicodeError):
-            raise HTTPException(502, "REST_CONNECTION_RESPONSE_INVALID") from None
-    finally:
-        _gate.release()
+        status, kind, payload, _ = fetch(
+            connection.url, headers=headers, allow_redirects=False, max_bytes=65536
+        )
+        media = kind.split(";", 1)[0].strip().lower()
+        if status != 200 or not (media == "application/json" or media.endswith("+json")):
+            raise ValueError
+        data = json.loads(payload)
+        if not isinstance(data, dict):
+            raise ValueError
+        value = data[connection.field]
+        if (
+            type(value) not in (str, int, bool)
+            or (type(value) is int and abs(value) > 2**53 - 1)
+            or (type(value) is str and len(value) > 1000)
+            or (token and token in str(value))
+        ):
+            raise ValueError
+        return value
+    except (RemoteError, ValueError, KeyError, RecursionError, UnicodeError):
+        raise HTTPException(502, "REST_CONNECTION_RESPONSE_INVALID") from None
 
 
 @router.get("/rest-connections")
 def catalog(scope=Depends(project_scope), db=Depends(database)):
     return {
         "items": [
-            {"id": c.id, "name": c.name, "field": c.field, "credential_required": bool(c.token_env)}
+            (
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "field": "approved cell",
+                    "credential_required": True,
+                    "kind": "google_sheets",
+                }
+                if isinstance(c, SheetsConnection)
+                else {
+                    "id": c.id,
+                    "name": c.name,
+                    "field": c.field,
+                    "credential_required": bool(c.token_env),
+                }
+            )
             for c in project_connections(scope, db)
         ]
     }

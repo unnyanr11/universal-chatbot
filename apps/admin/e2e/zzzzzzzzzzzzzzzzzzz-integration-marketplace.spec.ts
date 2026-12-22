@@ -64,6 +64,44 @@ test("integration recipe setup and export never execute external requests or wri
   await expect(
     market.getByText("Configuration downloaded. It has not been installed."),
   ).toBeVisible();
+  await market
+    .getByRole("button", { name: /Google Sheets \(native\)/ })
+    .click();
+  await market
+    .getByLabel("Spreadsheet link or ID")
+    .fill(
+      "https://docs.google.com/spreadsheets/d/synthetic_sheet_id/edit#gid=0",
+    );
+  await market.getByLabel("Single cell").fill("B2:B3");
+  await market
+    .getByRole("button", { name: "Download Sheets configuration" })
+    .click();
+  await expect(market.getByRole("alert")).toContainText(
+    "Ranges are not supported",
+  );
+  await market.getByLabel("Single cell").fill("B2");
+  const sheetsDownload = page.waitForEvent("download");
+  await market
+    .getByRole("button", { name: "Download Sheets configuration" })
+    .click();
+  const sheetsConfig = JSON.parse(
+    await readFile(await (await sheetsDownload).path(), "utf8"),
+  );
+  expect(sheetsConfig).toEqual({
+    kind: "google_sheets",
+    id: "google-sheets",
+    project_id: entry.project_id,
+    name: "Google Sheets",
+    spreadsheet_id: "synthetic_sheet_id",
+    sheet_name: "Sheet1",
+    cell: "B2",
+    credential_env: "SHEETS_SERVICE_ACCOUNT_1",
+  });
+  await expect(
+    market.getByText(
+      "Configuration downloaded. Authorization is still required.",
+    ),
+  ).toBeVisible();
   expect(catalogReads).toBe(1);
   expect(unexpected).toEqual([]);
 });

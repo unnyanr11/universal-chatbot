@@ -13,6 +13,7 @@ type Connection = {
   name: string;
   field: string;
   credential_required: boolean;
+  kind?: "google_sheets";
 };
 type Result = { id: string; value: string | number | boolean };
 
@@ -84,7 +85,13 @@ export function RestConnections({ project }: { project: string }) {
             </label>
             {connection && (
               <p className="fine">
-                Returns field <b>{connection.field}</b>.{" "}
+                {connection.kind === "google_sheets" ? (
+                  "Returns one approved Google Sheets cell."
+                ) : (
+                  <>
+                    Returns field <b>{connection.field}</b>.
+                  </>
+                )}{" "}
                 {connection.credential_required
                   ? "Uses a runtime-owned credential."
                   : "No credential configured."}
