@@ -1476,3 +1476,116 @@ summary {
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+
+.workflow-authoring {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.workflow-builder {
+  min-width: 0;
+}
+.workflow-builder .workflow-map {
+  max-height: 620px;
+  overflow: auto;
+  align-content: start;
+  background-image: radial-gradient(#c7d7cd 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.workflow-start {
+  text-align: center;
+  color: var(--green);
+  font-weight: 600;
+}
+.workflow-map-step button[aria-pressed="true"] {
+  outline: 2px solid var(--green);
+  background: #e4eee7;
+}
+.workflow-map-step > button {
+  overflow-wrap: anywhere;
+}
+.workflow-connections {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.workflow-connections button {
+  font-size: 11px;
+  padding: 5px 7px;
+  width: auto;
+  cursor: pointer;
+  background: #fff;
+  border-radius: 20px;
+}
+.workflow-connections .match-edge {
+  background: #e4eee7;
+}
+.workflow-inspector {
+  min-width: 0;
+}
+.workflow-inspector h3 {
+  margin-top: 0;
+}
+.workflow-palette {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+}
+.workflow-palette button {
+  font-size: 12px;
+  padding: 7px;
+}
+.workflow-value {
+  display: grid;
+  gap: 6px;
+}
+.workflow-field {
+  margin: 10px 0;
+}
+.workflow-problems {
+  padding: 12px 12px 12px 28px;
+  color: #9a461d;
+  background: #fff5e7;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.workflow-message {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-top: 5px;
+}
+.workflow-builder .button-row {
+  flex-wrap: wrap;
+}
+@media (max-width: 1100px) {
+  .workflow-authoring {
+    grid-template-columns: 1fr;
+  }
+}
+
+.workflow-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.workflow-workspace > .panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workflow-workspace dd {
+  margin: 0 0 12px;
+}
+.workflow-workspace dd pre {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+@media (max-width: 1200px) {
+  .workflow-workspace {
+    grid-template-columns: 1fr;
+  }
+}

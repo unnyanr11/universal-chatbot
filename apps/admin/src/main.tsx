@@ -22,7 +22,11 @@ import { ProviderSettings } from "./features/ProviderSettings";
 import { Support } from "./features/Support";
 import { Privacy } from "./features/Privacy";
 import { Analytics } from "./features/Analytics";
-import { Workflows } from "./features/Workflows";
+const Workflows = React.lazy(() =>
+  import("./features/Workflows").then((module) => ({
+    default: module.Workflows,
+  })),
+);
 import { Calendars } from "./features/Calendars";
 import { Team, Join } from "./features/Team";
 function App() {
@@ -420,7 +424,11 @@ function App() {
           <Support key={project} project={project} />
         )}
         {project && tab === "Workflows" && (
-          <Workflows key={project} project={project} />
+          <React.Suspense
+            fallback={<p role="status">Opening workflow editor…</p>}
+          >
+            <Workflows key={project} project={project} />
+          </React.Suspense>
         )}
         {project && tab === "Privacy" && (
           <Privacy

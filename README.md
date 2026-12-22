@@ -12,7 +12,7 @@ A self-hostable, local-first assistant platform with a React admin application, 
 - Services/staff, opening periods/breaks, holidays, buffers, lead times, windows, cancellation policy and DST-safe availability.
 - Explicit booking approval, atomic slot/staff capacity, idempotent receipts, cancellation and rescheduling rollback.
 - Human inbox, agent assignment/replies, private notes and paused automation during handoff.
-- Versioned visual workflow sequences, typed inputs, bounded branches, local tools, dry runs, checkpoints and recovery.
+- Versioned visual workflow editor with templates, named match/otherwise connections, typed inputs and variables, local tools, dry runs, execution traces, checkpoints and recovery.
 - Tool contracts/sandbox, explicit-consent expiring preference records, workspace data export/erasure, audit and measured analytics.
 - Durable in-app reminders, typed JS/SSE client, reusable React component and a React Native source example.
 

@@ -29,6 +29,8 @@ class Node(BaseModel):
         "slots",
         "propose_booking",
         "confirmation",
+        "message",
+        "set_variable",
         "end",
     ]
     key: str = Field(default="input", pattern=r"^[a-z][a-zA-Z0-9_]{0,39}$")
@@ -37,6 +39,15 @@ class Node(BaseModel):
     arguments: dict[str, str | int | bool] = Field(default_factory=dict, max_length=8)
     equals: str | int | bool = ""
     target: int | None = Field(default=None, ge=0)
+    next_target: int | None = Field(default=None, ge=0)
+    else_target: int | None = Field(default=None, ge=0)
+
+    def next_index(self, index: int, matched: bool = False) -> int:
+        if self.type == "branch":
+            target = self.target if matched else self.else_target
+        else:
+            target = self.next_target
+        return target if target is not None else index + 1
 
 
 class Definition(BaseModel):
@@ -58,9 +69,70 @@ class Definition(BaseModel):
                 node.target is None or not index < node.target < len(self.nodes)
             ):
                 raise ValueError("Branches must target a later node; cycles are not allowed")
+            for target in (node.next_target, node.else_target):
+                if target is not None and not index < target < len(self.nodes):
+                    raise ValueError("Connections must target a later step; cycles are not allowed")
+            if node.type == "end" and (
+                node.next_target is not None or node.else_target is not None
+            ):
+                raise ValueError("End steps cannot have outgoing connections")
+            if node.type == "branch" and node.next_target is not None:
+                raise ValueError("Branches use match and otherwise connections")
+            if node.type != "branch" and node.else_target is not None:
+                raise ValueError("Only branches have an otherwise connection")
+            if node.type in {"message", "set_variable"} and "value" not in node.arguments:
+                raise ValueError("Message and set variable steps require a value")
+            if len(str(node.equals)) > 4000:
+                raise ValueError("Comparison exceeds input budget")
             if any(len(str(v)) > 4000 for v in node.arguments.values()):
                 raise ValueError("Argument exceeds input budget")
         return self
+
+
+def check_definition(body: Definition):
+    """Validate new saves, without invalidating legacy stored versions."""
+    incoming: dict[int, list[set[str]]] = {0: [set()]}
+    for index, node in enumerate(body.nodes):
+        if index not in incoming:
+            raise HTTPException(422, f"Step {index + 1} cannot be reached from Start")
+        available = set.intersection(*incoming[index])
+        needed = {
+            "knowledge": {"assistant_id", "query"},
+            "slots": {"service_id"},
+            "propose_booking": {"slot_id"},
+            "message": {"value"},
+            "set_variable": {"value"},
+        }.get(node.type, set())
+        if any(key not in node.arguments or node.arguments[key] == "" for key in needed):
+            raise HTTPException(422, f"Step {index + 1} has missing settings")
+        references = {
+            value[1:]
+            for value in node.arguments.values()
+            if isinstance(value, str) and value.startswith("$")
+        }
+        if node.type in {"branch", "validate"}:
+            references.add(node.key)
+        if not references.issubset(available):
+            raise HTTPException(
+                422, f"Step {index + 1} uses a variable not set on every incoming path"
+            )
+        if node.type == "confirmation" and "_operation" not in available:
+            raise HTTPException(
+                422, f"Step {index + 1} needs a booking proposal on every incoming path"
+            )
+        if node.type == "end":
+            continue
+        if node.type not in {"validate", "branch"}:
+            available.add(node.key)
+        if node.type == "propose_booking":
+            available.add("_operation")
+        if node.type == "confirmation":
+            available.discard("_operation")
+        destinations = {node.next_index(index)}
+        if node.type == "branch":
+            destinations.add(node.next_index(index, True))
+        for destination in destinations:
+            incoming.setdefault(destination, []).append(set(available))
 
 
 class StartRun(BaseModel):
@@ -95,7 +167,12 @@ def run_record(db, run):
     definition = Definition.model_validate_json(
         db.get(WorkflowVersion, run.workflow_version_id).definition
     )
-    current = definition.nodes[run.cursor] if run.cursor < len(definition.nodes) else None
+    current = (
+        definition.nodes[run.cursor]
+        if run.state not in {"succeeded", "failed", "cancelled"}
+        and run.cursor < len(definition.nodes)
+        else None
+    )
     result = {
         "id": run.id,
         "state": run.state,
@@ -158,24 +235,54 @@ def drive(db, run, scope, session, revision, value=None, approve=False, initial=
             if not valid or approve:
                 raise ValueError("INVALID_INPUT_TYPE")
             variables[node.key] = value
-            run.cursor += 1
+            trace.append({"node": run.cursor, "type": node.type, "state": "completed"})
+            run.cursor = node.next_index(run.cursor)
+            run.variables, run.trace = json.dumps(variables), json.dumps(trace)
+            db.commit()
         elif not initial and node.type != "confirmation" and approve:
             raise ValueError("UNEXPECTED_APPROVAL")
         for _ in range(30):
             node = definition.nodes[run.cursor]
-            arguments = resolve_arguments(node.arguments, variables)
             output = None
             if node.type == "collect":
                 run.state = "waiting"
                 break
+            arguments = resolve_arguments(node.arguments, variables)
             if node.type == "validate":
-                if variables.get(node.key) != node.equals:
+                if (
+                    node.key not in variables
+                    or type(variables[node.key]) is not type(node.equals)
+                    or variables[node.key] != node.equals
+                ):
                     raise ValueError("VALIDATION_FAILED_" + node.key)
             elif node.type == "branch":
-                if variables.get(node.key) == node.equals:
-                    trace.append({"node": run.cursor, "type": node.type, "state": "branched"})
-                    run.cursor = node.target
-                    continue
+                matched = (
+                    node.key in variables
+                    and type(variables[node.key]) is type(node.equals)
+                    and variables[node.key] == node.equals
+                )
+                destination = node.next_index(run.cursor, matched)
+                trace.append(
+                    {
+                        "node": run.cursor,
+                        "type": node.type,
+                        "state": "branched",
+                        "matched": matched,
+                        "destination": destination,
+                    }
+                )
+                run.cursor = destination
+                run.variables, run.trace = json.dumps(variables), json.dumps(trace)
+                db.commit()
+                continue
+            elif node.type in {"message", "set_variable"}:
+                output = arguments["value"]
+                if type(output) not in (str, int, bool):
+                    raise ValueError("EXPECTED_SCALAR_VALUE")
+                if node.type == "message":
+                    output = str(output)
+                    if len(output) > 4000:
+                        raise ValueError("MESSAGE_TOO_LONG")
             elif node.type == "services":
                 output = booking.services(scope, db)["items"]
             elif node.type == "slots":
@@ -221,7 +328,8 @@ def drive(db, run, scope, session, revision, value=None, approve=False, initial=
                 approve = False
             elif node.type == "end":
                 run.state = "succeeded"
-                run.cursor += 1
+                trace.append({"node": run.cursor, "type": node.type, "state": "completed"})
+                run.cursor = len(definition.nodes)
                 break
             if output is not None:
                 variables[node.key] = output
@@ -232,9 +340,10 @@ def drive(db, run, scope, session, revision, value=None, approve=False, initial=
                     "state": "simulated"
                     if run.dry_run and node.type in {"propose_booking", "confirmation"}
                     else "completed",
+                    **({"message": output} if node.type == "message" else {}),
                 }
             )
-            run.cursor += 1
+            run.cursor = node.next_index(run.cursor)
             run.variables, run.trace = json.dumps(variables), json.dumps(trace)
             db.commit()  # Each node is a recovery checkpoint; write tools use deterministic operation IDs.
         else:
@@ -256,25 +365,26 @@ def drive(db, run, scope, session, revision, value=None, approve=False, initial=
 
 @router.get("/workflows")
 def workflows(scope=Depends(project_scope), db=Depends(database)):
-    return {
-        "items": [
-            {
-                "id": w.id,
-                "name": w.name,
-                "versions": [
-                    {"number": v.number, "definition": json.loads(v.definition)}
-                    for v in db.scalars(
-                        select(WorkflowVersion)
-                        .where(WorkflowVersion.workflow_id == w.id)
-                        .order_by(WorkflowVersion.number)
-                    )
-                ],
-            }
-            for w in db.scalars(
-                select(Workflow).where(Workflow.project_id == scope[0].id).limit(100)
+    require_writer(scope)
+    rows = list(
+        db.scalars(
+            select(Workflow)
+            .where(Workflow.project_id == scope[0].id)
+            .order_by(Workflow.id)
+            .limit(100)
+        )
+    )
+    items = {w.id: {"id": w.id, "name": w.name, "versions": []} for w in rows}
+    if items:
+        for version in db.scalars(
+            select(WorkflowVersion)
+            .where(WorkflowVersion.workflow_id.in_(items))
+            .order_by(WorkflowVersion.workflow_id, WorkflowVersion.number)
+        ):
+            items[version.workflow_id]["versions"].append(
+                {"number": version.number, "definition": json.loads(version.definition)}
             )
-        ]
-    }
+    return {"items": list(items.values())}
 
 
 @router.post("/workflows", status_code=201)
@@ -282,6 +392,7 @@ def create_workflow(
     body: Definition, scope=Depends(project_scope), session=Depends(identity), db=Depends(database)
 ):
     require_writer(scope)
+    check_definition(body)
     workflow = Workflow(project_id=scope[0].id, name=body.name)
     db.add(workflow)
     db.flush()
@@ -303,6 +414,7 @@ def version_workflow(
     workflow_id: str, body: Definition, scope=Depends(project_scope), db=Depends(database)
 ):
     require_writer(scope)
+    check_definition(body)
     workflow = db.scalar(
         select(Workflow).where(Workflow.id == workflow_id, Workflow.project_id == scope[0].id)
     )
@@ -335,6 +447,7 @@ def start_run(
     session=Depends(identity),
     db=Depends(database),
 ):
+    require_writer(scope)
     version = db.scalar(
         select(WorkflowVersion)
         .join(Workflow)
@@ -374,19 +487,44 @@ def start_run(
 
 
 @router.get("/workflow-runs")
-def runs(scope=Depends(project_scope), session=Depends(identity), db=Depends(database)):
+def runs(
+    summary: bool = False,
+    scope=Depends(project_scope),
+    session=Depends(identity),
+    db=Depends(database),
+):
+    require_writer(scope)
+    filters = (
+        WorkflowRun.project_id == scope[0].id,
+        WorkflowRun.user_id == session.user_id,
+    )
+    if summary:
+        columns = (
+            WorkflowRun.id,
+            WorkflowRun.state,
+            WorkflowRun.dry_run,
+            WorkflowRun.cursor,
+            WorkflowRun.revision,
+        )
+        return {
+            "items": [
+                dict(row)
+                for row in db.execute(select(*columns).where(*filters).limit(50)).mappings()
+            ]
+        }
     return {
         "items": [
-            run_record(db, run)
-            for run in db.scalars(
-                select(WorkflowRun)
-                .where(
-                    WorkflowRun.project_id == scope[0].id, WorkflowRun.user_id == session.user_id
-                )
-                .limit(50)
-            )
+            run_record(db, run) for run in db.scalars(select(WorkflowRun).where(*filters).limit(50))
         ]
     }
+
+
+@router.get("/workflow-runs/{run_id}")
+def get_run(
+    run_id: str, scope=Depends(project_scope), session=Depends(identity), db=Depends(database)
+):
+    require_writer(scope)
+    return run_record(db, own_run(db, run_id, scope[0].id, session.user_id))
 
 
 @router.post("/workflow-runs/{run_id}/resume")
@@ -397,6 +535,7 @@ def resume(
     session=Depends(identity),
     db=Depends(database),
 ):
+    require_writer(scope)
     run = own_run(db, run_id, scope[0].id, session.user_id)
     if body.recover and (body.value is not None or body.approve):
         raise HTTPException(422, "RECOVERY_CANNOT_INCLUDE_INPUT_OR_APPROVAL")
@@ -413,6 +552,7 @@ def cancel(
     session=Depends(identity),
     db=Depends(database),
 ):
+    require_writer(scope)
     run = own_run(db, run_id, scope[0].id, session.user_id)
     changed = db.execute(
         update(WorkflowRun)
