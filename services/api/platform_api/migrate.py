@@ -4,7 +4,7 @@ from sqlalchemy import inspect, text
 
 from .database import Base, connect, environment_database_url, is_supabase_database
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 
 def protect_supabase_tables(conn):
@@ -71,6 +71,20 @@ def migrate(url):
                 conn.execute(
                     text(
                         "ALTER TABLE chunk_lexical ADD COLUMN tokenizer_version INTEGER NOT NULL DEFAULT 1"
+                    )
+                )
+            if (version or 0) < 21 and "payload_id" not in {
+                column["name"] for column in inspect(conn).get_columns("embeddings")
+            }:
+                conn.execute(
+                    text(
+                        "ALTER TABLE embeddings ADD COLUMN payload_id VARCHAR(64) "
+                        "REFERENCES embedding_payloads(id)"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_embeddings_payload_id ON embeddings (payload_id)"
                     )
                 )
             for revision in range((version or 0) + 1, SCHEMA_VERSION + 1):

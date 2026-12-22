@@ -2,7 +2,16 @@
 
 from sqlalchemy import Integer, String, column, func, insert, literal, select, values
 
-from .database import Chunk, ChunkLexical, ChunkTerm, Document, Embedding, identifier
+from .database import (
+    Chunk,
+    ChunkLexical,
+    ChunkTerm,
+    Document,
+    Embedding,
+    EmbeddingPayload,
+    identifier,
+)
+from .embedding_storage import payload_join, resolved_vector
 from .lexical import TOKENIZER_VERSION, index_chunks
 
 BATCH = 64
@@ -138,10 +147,11 @@ def copy_embeddings(db, assistant_id, model, records, cached):
             insert(Embedding)
             .from_select(
                 ["id", "chunk_id", "model", "vector"],
-                select(mapping.c.id, mapping.c.destination, literal(model), Embedding.vector)
+                select(mapping.c.id, mapping.c.destination, literal(model), resolved_vector())
                 .join(Embedding, Embedding.chunk_id == mapping.c.source)
                 .join(Chunk, Chunk.id == Embedding.chunk_id)
                 .join(Document, Document.id == Chunk.document_id)
+                .outerjoin(EmbeddingPayload, payload_join())
                 .where(
                     Document.assistant_id == assistant_id,
                     Document.status == "ready",

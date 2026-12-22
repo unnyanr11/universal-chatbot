@@ -365,6 +365,16 @@ class ConversationWorkflow(Base):
     expires_at: Mapped[int] = mapped_column(index=True)
 
 
+class EmbeddingPayload(Base):
+    """One customer-runtime vector per assistant, model and exact passage identity."""
+
+    __tablename__ = "embedding_payloads"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    assistant_id: Mapped[str] = mapped_column(ForeignKey("assistants.id"), index=True)
+    model: Mapped[str]
+    vector: Mapped[str]
+
+
 class Embedding(Base):
     __tablename__ = "embeddings"
     __table_args__ = (UniqueConstraint("chunk_id", "model"),)
@@ -372,6 +382,9 @@ class Embedding(Base):
     chunk_id: Mapped[str] = mapped_column(ForeignKey("chunks.id"), index=True)
     model: Mapped[str]
     vector: Mapped[str]
+    payload_id: Mapped[str | None] = mapped_column(
+        ForeignKey("embedding_payloads.id"), index=True, nullable=True
+    )
 
 
 class Invitation(Base):

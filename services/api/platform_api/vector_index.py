@@ -10,7 +10,15 @@ from sqlalchemy import Float, cast, literal, literal_column, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.types import UserDefinedType
 
-from .database import Chunk, Document, Embedding, connect, environment_database_url
+from .database import (
+    Chunk,
+    Document,
+    Embedding,
+    EmbeddingPayload,
+    connect,
+    environment_database_url,
+)
+from .embedding_storage import payload_join
 from .retrieval_scope import visible_documents
 
 logger = logging.getLogger(__name__)
@@ -33,11 +41,12 @@ def extension_schema(connection):
     )
 
 
-def index_name(dim):
-    return f"uc_embeddings_hnsw_{dimension(dim)}"
+def index_name(dim, *, shared=False):
+    prefix = "uc_embedding_payloads_hnsw" if shared else "uc_embeddings_hnsw"
+    return f"{prefix}_{dimension(dim)}"
 
 
-def index_schema(connection, dim):
+def index_schema(connection, dim, *, shared=False):
     """Only use a ready, valid HNSW index on the active embeddings table."""
     return connection.scalar(
         text(
@@ -46,11 +55,14 @@ def index_schema(connection, dim):
             " JOIN pg_am am ON am.oid = idx.relam"
             " CROSS JOIN pg_extension e"
             " JOIN pg_namespace ns ON ns.oid = e.extnamespace"
-            " WHERE i.indrelid = to_regclass('embeddings')"
+            " WHERE i.indrelid = to_regclass(:table)"
             " AND idx.relname = :name AND i.indisvalid AND i.indisready"
             " AND am.amname = 'hnsw' AND e.extname = 'vector'"
         ),
-        {"name": index_name(dim)},
+        {
+            "name": index_name(dim, shared=shared),
+            "table": "embedding_payloads" if shared else "embeddings",
+        },
     )
 
 
@@ -88,13 +100,15 @@ def build_index(engine, dim):
         quote = engine.dialect.identifier_preparer.quote
         schema = quote(schema)
         expr = vector_expression("vector", schema, dim)
-        name = quote(index_name(dim))
-        conn.exec_driver_sql(
-            f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON embeddings"
-            f" USING hnsw ({expr} {schema}.vector_cosine_ops)"
-        )
-        if not index_schema(conn, dim):
-            raise RuntimeError("Index is not valid; inspect or drop it before retrying")
+        for shared in (False, True):
+            table = "embedding_payloads" if shared else "embeddings"
+            name = quote(index_name(dim, shared=shared))
+            conn.exec_driver_sql(
+                f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {table}"
+                f" USING hnsw ({expr} {schema}.vector_cosine_ops)"
+            )
+            if not index_schema(conn, dim, shared=shared):
+                raise RuntimeError("Index is not valid; inspect or drop it before retrying")
     return index_name(dim)
 
 
@@ -108,34 +122,49 @@ def hnsw_rank(db, assistant_id, model, vector, *, preview=False):
     try:
         # Protect the caller transaction if extension/index configuration changes.
         with db.begin_nested():
-            schema = index_schema(db, dim)
-            if not schema:
-                return None
-            schema = db.bind.dialect.identifier_preparer.quote(schema)
-            embedding = literal_column(vector_expression("embeddings.vector", schema, dim))
-            query = cast(literal(json.dumps(vector)), VectorType(schema, dim))
-            distance = embedding.op(f"OPERATOR({schema}.<=>)", return_type=Float)(query)
-            db.execute(text("SELECT set_config('hnsw.ef_search', '100', true)"))
-            statement = (
-                visible_documents(
-                    db,
-                    select(Embedding.chunk_id, distance.label("distance"))
-                    .join(Chunk, Embedding.chunk_id == Chunk.id)
-                    .join(Document, Chunk.document_id == Document.id)
-                    .where(Embedding.model == model, embedding.is_not(None)),
-                    assistant_id,
-                    preview=preview,
-                )
-                .order_by(distance)
-                .limit(TOP_K)
+            base = visible_documents(
+                db,
+                select(Embedding.chunk_id)
+                .join(Chunk, Embedding.chunk_id == Chunk.id)
+                .join(Document, Chunk.document_id == Document.id)
+                .where(Embedding.model == model),
+                assistant_id,
+                preview=preview,
             )
-            rows = db.execute(statement).all()
-            best = [
-                {"chunk_id": row.chunk_id, "score": 1.0 - float(row.distance)}
-                for row in rows
-                if row.distance is not None and math.isfinite(row.distance) and row.distance < 1
-            ]
-            return best if len(best) == TOP_K else None
+            db.execute(text("SELECT set_config('hnsw.ef_search', '100', true)"))
+            best = []
+            for shared in (False, True):
+                scoped = base.where(
+                    Embedding.payload_id.is_not(None) if shared else Embedding.payload_id.is_(None)
+                )
+                if db.scalar(scoped.limit(1)) is None:
+                    continue
+                schema = index_schema(db, dim, shared=shared)
+                if not schema:
+                    return None
+                schema = db.bind.dialect.identifier_preparer.quote(schema)
+                table = "embedding_payloads" if shared else "embeddings"
+                embedding = literal_column(vector_expression(f"{table}.vector", schema, dim))
+                query = cast(literal(json.dumps(vector)), VectorType(schema, dim))
+                distance = embedding.op(f"OPERATOR({schema}.<=>)", return_type=Float)(query)
+                if shared:
+                    scoped = scoped.join(EmbeddingPayload, payload_join())
+                rows = db.execute(
+                    scoped.add_columns(distance.label("distance"))
+                    .where(embedding.is_not(None))
+                    .order_by(distance)
+                    .limit(TOP_K)
+                ).all()
+                group = [
+                    {"chunk_id": row.chunk_id, "score": 1.0 - float(row.distance)}
+                    for row in rows
+                    if row.distance is not None and math.isfinite(row.distance) and row.distance < 1
+                ]
+                # Conservative fallback if either storage format is underfilled.
+                if len(group) != TOP_K:
+                    return None
+                best.extend(group)
+            return sorted(best, key=lambda item: item["score"], reverse=True)[:TOP_K] or None
     except SQLAlchemyError:
         logger.warning("Optional vector index query unavailable; using exact SQL ranking")
         return None

@@ -29,6 +29,7 @@ from .database import (
     connect,
     environment_database_url,
 )
+from .embedding_storage import lock_assistant, store_shared
 from .incremental import copy_embeddings, copy_lexical, reusable_chunks
 from .inference import ProviderUnavailable, embed_texts
 from .runtime_policy import (
@@ -190,7 +191,10 @@ def run_once(sessions, *, maintenance=True):
         embedding_warning = (
             "Lexical index ready; semantic indexing is limited to 64 chunks per document."
         )
+    shared = os.getenv("EMBEDDING_DEDUP") == "1"
     with sessions.begin() as db:
+        if shared:
+            lock_assistant(db, assistant_id)
         # Deleted documents/jobs or superseded leases cannot be resurrected.
         owned = db.execute(
             update(Job)
@@ -211,7 +215,10 @@ def run_once(sessions, *, maintenance=True):
             db.add_all(records)
             db.flush()
             copy_lexical(db, assistant_id, records)
-            if generated or cached:
+            if shared and (generated or cached):
+                if not store_shared(db, assistant_id, model, records, cached, generated):
+                    document.error = "Lexical index ready; reusable semantic source changed."
+            elif generated or cached:
                 copied = copy_embeddings(db, assistant_id, model, records, cached)
                 expected = sum(record.text in cached for record in records)
                 if copied != expected:

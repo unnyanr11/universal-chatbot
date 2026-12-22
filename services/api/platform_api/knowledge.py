@@ -385,6 +385,9 @@ def retry_document(document_id: str, scope=Depends(assistant_scope), db=Depends(
 @router.delete("/assistants/{assistant_id}/documents/{document_id}", status_code=204)
 def remove_document(document_id: str, scope=Depends(assistant_scope), db=Depends(database)):
     require_writer(scope)
+    from .embedding_storage import lock_assistant, reclaim_payloads
+
+    lock_assistant(db, scope[0].id)
     doc = db.scalar(
         select(Document).where(Document.id == document_id, Document.assistant_id == scope[0].id)
     )
@@ -400,12 +403,21 @@ def remove_document(document_id: str, scope=Depends(assistant_scope), db=Depends
         if ids.intersection(json.loads(message.citation_ids)):
             message.text = "Source removed; this answer is no longer available."
             message.citation_ids = "[]"
+    payload_ids = set(
+        db.scalars(
+            select(Embedding.payload_id).where(
+                Embedding.chunk_id.in_(select(Chunk.id).where(Chunk.document_id == doc.id)),
+                Embedding.payload_id.is_not(None),
+            )
+        )
+    )
     db.execute(delete(Job).where(Job.document_id == doc.id))
     db.execute(
         delete(Embedding).where(
             Embedding.chunk_id.in_(select(Chunk.id).where(Chunk.document_id == doc.id))
         )
     )
+    reclaim_payloads(db, scope[0].id, payload_ids)
     db.execute(delete(Chunk).where(Chunk.document_id == doc.id))
     db.delete(doc)
     db.commit()

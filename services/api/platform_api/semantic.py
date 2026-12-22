@@ -10,7 +10,8 @@ from fastapi import HTTPException
 from sqlalchemy import Float, cast, func, literal, select, true
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
-from .database import Chunk, Document, Embedding
+from .database import Chunk, Document, Embedding, EmbeddingPayload
+from .embedding_storage import payload_join, resolved_vector
 from .inference import ProviderUnavailable, embed_texts
 from .retrieval_scope import visible_documents
 from .vector_index import hnsw_rank
@@ -36,12 +37,13 @@ def candidates(db, assistant_id, model, *, preview=False):
             db,
             select(
                 Embedding.chunk_id,
-                Embedding.vector,
+                resolved_vector(),
                 Chunk.document_id.label("source_id"),
                 Chunk.ordinal,
             )
             .join(Chunk, Embedding.chunk_id == Chunk.id)
             .join(Document, Chunk.document_id == Document.id)
+            .outerjoin(EmbeddingPayload, payload_join())
             .where(Embedding.model == model),
             assistant_id,
             preview=preview,
@@ -52,7 +54,11 @@ def candidates(db, assistant_id, model, *, preview=False):
 
 
 def python_rank(db, statement, vector):
-    rows = db.execute(statement.with_only_columns(Embedding.chunk_id, Embedding.vector)).all()
+    rows = db.execute(
+        statement.with_only_columns(
+            Embedding.chunk_id, resolved_vector(), maintain_column_froms=True
+        )
+    ).all()
     if not rows:
         raise HTTPException(409, "SEMANTIC_INDEX_NOT_READY")
     norm = math.sqrt(sum(x * x for x in vector))
@@ -133,7 +139,9 @@ async def semantic_retrieve(db, assistant_id, query, method, lexical, *, preview
     ann = postgres and os.getenv("SEMANTIC_HNSW") == "1"
     best = hnsw_rank(db, assistant_id, model, vector, preview=preview) if ann else None
     if best is None:
-        if postgres and (ann or os.getenv("SEMANTIC_SQL_RANK") == "1"):
+        if postgres and (
+            ann or os.getenv("SEMANTIC_SQL_RANK") == "1" or os.getenv("EMBEDDING_DEDUP") == "1"
+        ):
             best = postgres_rank(db, statement, vector)
         else:
             best = python_rank(db, statement, vector)

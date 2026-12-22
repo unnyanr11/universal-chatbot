@@ -89,7 +89,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt && pip install --no-deps -e .
-      - run: pytest -q tests/test_vector_index.py tests/test_semantic_sql_rank.py
+      - run: pytest -q tests/test_vector_index.py tests/test_semantic_sql_rank.py tests/test_embedding_storage.py
   local-model-and-compose:
     runs-on: ubuntu-latest
     timeout-minutes: 20
