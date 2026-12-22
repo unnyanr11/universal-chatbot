@@ -1,11 +1,13 @@
 """Versioned assistant configuration, user controls and measured project operations."""
 
+import hashlib
 import json
 import re
 import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -146,9 +148,38 @@ def revoke_all_sessions(session=Depends(identity), db=Depends(database)):
     db.commit()
 
 
+def configuration_tag(assistant_id, revision, publication, default=None):
+    fingerprint = json.dumps(
+        ["config-v1", assistant_id, revision, publication, default], sort_keys=True
+    )
+    return '"' + hashlib.sha256(fingerprint.encode()).hexdigest() + '"'
+
+
 @router.get("/assistants/{assistant_id}/configuration")
-def configuration(scope=Depends(assistant_scope), db=Depends(database)):
-    return settings_record(db, scope[0])
+def configuration(request: Request, scope=Depends(assistant_scope), db=Depends(database)):
+    assistant = scope[0]
+    supplied = request.headers.get("if-none-match")
+    if supplied:
+        # Read only two small integers on warm conditional requests.
+        stamp = db.execute(
+            select(AssistantSettings.revision, AssistantSettings.published_version).where(
+                AssistantSettings.assistant_id == assistant.id
+            )
+        ).one_or_none()
+        if stamp and supplied == configuration_tag(assistant.id, *stamp):
+            return Response(
+                status_code=304, headers={"ETag": supplied, "Cache-Control": "no-store"}
+            )
+    record = settings_record(db, assistant)
+    tag = configuration_tag(
+        assistant.id,
+        record["revision"],
+        record["published_version"],
+        record["configuration"] if not record["revision"] else None,
+    )
+    if supplied == tag:
+        return Response(status_code=304, headers={"ETag": tag, "Cache-Control": "no-store"})
+    return JSONResponse(record, headers={"ETag": tag, "Cache-Control": "no-store"})
 
 
 @router.put("/assistants/{assistant_id}/configuration")

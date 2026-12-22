@@ -338,6 +338,27 @@ def documents(scope=Depends(assistant_scope), db=Depends(database)):
     }
 
 
+class DocumentProgressInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str] = Field(min_length=1, max_length=100)
+
+
+@router.post("/assistants/{assistant_id}/documents/progress")
+def document_progress(
+    body: DocumentProgressInput, scope=Depends(assistant_scope), db=Depends(database)
+):
+    """Poll only in-flight source status, not the entire knowledge library."""
+    ids = set(body.ids)
+    if any(not id_ or len(id_) > 100 for id_ in ids):
+        raise HTTPException(422, "INVALID_SOURCE_ID")
+    rows = db.execute(
+        select(Document.id, Document.status).where(
+            Document.assistant_id == scope[0].id, Document.id.in_(ids)
+        )
+    )
+    return {"items": [{"id": row.id, "status": row.status} for row in rows]}
+
+
 @router.post("/assistants/{assistant_id}/documents/{document_id}/retry", status_code=202)
 def retry_document(document_id: str, scope=Depends(assistant_scope), db=Depends(database)):
     require_writer(scope)

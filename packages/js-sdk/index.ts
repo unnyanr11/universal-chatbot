@@ -80,13 +80,36 @@ export class ApiError extends Error {
   }
 }
 export class AssistantClient {
+  private accessToken: string;
+  private configCache = new Map<string, { etag: string; json: string }>();
   constructor(
-    public token = "",
+    token = "",
     public baseUrl = "",
-  ) {}
+  ) {
+    this.accessToken = token;
+  }
+  get token() {
+    return this.accessToken;
+  }
+  set token(value: string) {
+    if (value !== this.accessToken) this.configCache.clear();
+    this.accessToken = value;
+  }
   async request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const headers = new Headers(options.headers);
-    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    const token = this.token;
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const key = this.baseUrl + path;
+    // Allowlist only assistant configuration; never cache chats, credentials,
+    // booking records or any other user-specific result.
+    const conditional =
+      !!token &&
+      (options.method ?? "GET").toUpperCase() === "GET" &&
+      !options.body &&
+      !headers.has("If-None-Match") &&
+      /^\/v1\/assistants\/[^/?#]+\/configuration$/.test(path);
+    const cached = conditional ? this.configCache.get(key) : undefined;
+    if (cached) headers.set("If-None-Match", cached.etag);
     if (options.body && !(options.body instanceof FormData))
       headers.set("Content-Type", "application/json");
     const response = await fetch(this.baseUrl + path, {
@@ -94,14 +117,31 @@ export class AssistantClient {
       headers,
       credentials: "omit",
     });
+    if (conditional && this.token !== token)
+      throw new ApiError(401, "SESSION_CHANGED");
+    if (conditional && response.status === 304 && cached) {
+      this.configCache.delete(key);
+      this.configCache.set(key, cached);
+      return JSON.parse(cached.json) as T;
+    }
     if (!response.ok) {
+      if (conditional) this.configCache.delete(key);
       const body = await response.json().catch(() => ({}));
       throw new ApiError(
         response.status,
         body.error?.code ?? `HTTP_${response.status}`,
       );
     }
-    return response.status === 204 ? (undefined as T) : response.json();
+    if (response.status === 204) return undefined as T;
+    const data = (await response.json()) as T;
+    const etag = response.headers.get("ETag");
+    if (conditional && etag && this.token === token) {
+      this.configCache.delete(key);
+      this.configCache.set(key, { etag, json: JSON.stringify(data) });
+      if (this.configCache.size > 16)
+        this.configCache.delete(this.configCache.keys().next().value!);
+    }
+    return data;
   }
   async chat(
     assistantId: string,

@@ -56,6 +56,7 @@ export function useStudio() {
   const currentScope = useRef({ assistant, project });
   currentScope.current = { assistant, project };
   const controller = useRef<AbortController | null>(null);
+  const loadedDocs = useRef("");
   const chatEnd = useRef<HTMLDivElement | null>(null);
   const api = (suffix: string) => `/v1/projects/${project}${suffix}`;
   const bot = (suffix: string) => `/v1/assistants/${assistant}${suffix}`;
@@ -189,16 +190,7 @@ export function useStudio() {
     setBranding(undefined);
     if (!assistant || runtimeRequired) return;
     let active = true;
-    const load = () =>
-      client
-        .request<{ items: Document[] }>(bot("/documents"))
-        .then((r) => {
-          if (active) setDocs(r.items);
-        })
-        .catch((e) => {
-          if (active) setError(e.message);
-        });
-    void load();
+    loadedDocs.current = "";
     setProvider("checking");
     client
       .request<{ status: string; provider?: string }>(bot("/provider/status"))
@@ -230,48 +222,95 @@ export function useStudio() {
       controller.current?.abort();
     };
   }, [assistant, runtimeRequired]);
-  // Poll only while ingestion is pending, and never overlap requests.
-  const processing = docs.some((doc) =>
-    ["queued", "processing", "running"].includes(
-      doc.processing_status ?? doc.status,
-    ),
+  // Only poll IDs currently in flight; refresh full metadata on terminal
+  // transitions or disappearance. No full-list transfers on unchanged polls.
+  const pendingKey = JSON.stringify(
+    docs
+      .filter((doc) =>
+        ["queued", "processing", "running"].includes(
+          doc.processing_status ?? doc.status,
+        ),
+      )
+      .map((doc) => doc.id)
+      .sort(),
   );
   useEffect(() => {
-    if (!assistant || !processing || runtimeRequired) return;
+    const ids = JSON.parse(pendingKey) as string[];
+    if (!assistant || !ids.length || runtimeRequired) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
+    let delay = 4000;
     const abort = new AbortController();
     async function poll() {
       if (document.visibilityState === "visible") {
         try {
-          const result = await client.request<{ items: Document[] }>(
-            bot("/documents"),
-            { signal: abort.signal },
-          );
-          if (active) setDocs(result.items);
+          const result = await client.request<{
+            items: { id: string; status: string }[];
+          }>(bot("/documents/progress"), {
+            method: "POST",
+            body: JSON.stringify({ ids }),
+            signal: abort.signal,
+          });
+          if (!active) return;
+          const pending = new Set(["queued", "processing", "running"]);
+          if (
+            result.items.length !== ids.length ||
+            result.items.some((item) => !pending.has(item.status))
+          ) {
+            const snapshot = await client.request<{ items: Document[] }>(
+              bot("/documents"),
+              { signal: abort.signal },
+            );
+            if (!active) return;
+            setDocs(snapshot.items);
+            delay = 4000;
+          } else {
+            const statuses = new Map(
+              result.items.map((item) => [item.id, item.status]),
+            );
+            setDocs((old) => {
+              let changed = false;
+              const next = old.map((doc) => {
+                const status = statuses.get(doc.id);
+                if (!status || status === (doc.processing_status ?? doc.status))
+                  return doc;
+                changed = true;
+                return {
+                  ...doc,
+                  processing_status: status,
+                  status: doc.status === "archived" ? "archived" : status,
+                };
+              });
+              return changed ? next : old;
+            });
+            delay = Math.min(delay * 2, 16000);
+          }
         } catch (error) {
-          if (active)
+          if (active) {
             setError(
               error instanceof Error
                 ? error.message
                 : "Could not refresh sources.",
             );
+            delay = Math.min(delay * 2, 16000);
+          }
         }
       }
-      if (active) timer = setTimeout(poll, 4000);
+      if (active) timer = setTimeout(poll, delay);
     }
-    timer = setTimeout(poll, 4000);
+    timer = setTimeout(poll, delay);
     return () => {
       active = false;
       clearTimeout(timer);
       abort.abort();
     };
-  }, [assistant, processing, runtimeRequired]);
+  }, [assistant, pendingKey, runtimeRequired]);
   useEffect(() => {
     if (
       !assistant ||
       runtimeRequired ||
-      !["Knowledge", "Get started", "Builder"].includes(tab)
+      (loadedDocs.current === assistant &&
+        !["Knowledge", "Get started", "Builder"].includes(tab))
     )
       return;
     const abort = new AbortController();
@@ -280,7 +319,10 @@ export function useStudio() {
         signal: abort.signal,
       })
       .then((result) => {
-        if (!abort.signal.aborted) setDocs(result.items);
+        if (!abort.signal.aborted) {
+          loadedDocs.current = assistant;
+          setDocs(result.items);
+        }
       })
       .catch((error) => {
         if (!abort.signal.aborted) setError(error.message);

@@ -279,6 +279,55 @@ def verify_identity(db, row, token):
 
 class GuestInput(Input):
     identity_token: str = Field(default="", max_length=2000)
+    compact_configuration: bool = False
+    configuration_etag: str = Field(default="", max_length=150)
+
+
+def guest_configuration(db, assistant_id, body):
+    """Opt-in public display metadata protocol. Never cache preview/session data."""
+    if not body.compact_configuration:
+        return published(db, assistant_id), "", False
+    from .conversation_workflows import json_path
+
+    version_id = db.scalar(
+        select(AssistantVersion.id)
+        .join(
+            AssistantSettings,
+            (AssistantSettings.assistant_id == AssistantVersion.assistant_id)
+            & (AssistantSettings.published_version == AssistantVersion.number),
+        )
+        .where(AssistantVersion.assistant_id == assistant_id)
+    )
+    if not version_id:
+        return None, "", False
+    tag = "public-appearance-v1:" + version_id
+    if body.configuration_etag == tag:
+        return None, tag, True
+    raw = db.scalar(
+        select(json_path(db, AssistantVersion.configuration, "configuration")).where(
+            AssistantVersion.id == version_id,
+        )
+    )
+    if raw is None:
+        return None, "", False
+    config = json.loads(raw) if isinstance(raw, str) else raw
+    # Only presentation fields are eligible for client persistence.
+    return (
+        {
+            key: config[key]
+            for key in (
+                "name",
+                "welcome_message",
+                "color",
+                "font_family",
+                "suggested_questions",
+                "languages",
+            )
+            if key in config
+        },
+        tag,
+        False,
+    )
 
 
 @router.post("/public/assistants/{assistant_id}/sessions", status_code=201)
@@ -290,8 +339,10 @@ def guest(assistant_id: str, body: GuestInput, db=Depends(database)):
     if not project or external_workspace(db, project.organization_id):
         raise HTTPException(404, "PUBLIC_ASSISTANT_UNAVAILABLE")
     row = db.get(AssistantIntegration, assistant_id)
-    config = published(db, assistant_id)
-    if not assistant or not row or not row.enabled or not config:
+    if not assistant or not row or not row.enabled:
+        raise HTTPException(404, "PUBLIC_ASSISTANT_UNAVAILABLE")
+    config, config_tag, unchanged = guest_configuration(db, assistant_id, body)
+    if not config and not unchanged:
         raise HTTPException(404, "PUBLIC_ASSISTANT_UNAVAILABLE")
     consume(db, assistant_id, "sessions", 60, int(time.time()) // 60)
     consume(
@@ -347,6 +398,11 @@ def guest(assistant_id: str, body: GuestInput, db=Depends(database)):
         "access_token": token,
         "project_id": assistant.project_id,
         "configuration": config,
+        **(
+            {"configuration_etag": config_tag, "configuration_unchanged": unchanged}
+            if body.compact_configuration
+            else {}
+        ),
         "lead_capture": row.lead_capture,
         "support_enabled": row.support_enabled,
         "bookings_enabled": row.bookings_enabled,

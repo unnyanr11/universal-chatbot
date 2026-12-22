@@ -26,6 +26,43 @@ const assistant = new URLSearchParams(location.search).get("assistant") || "";
 const initial = new URLSearchParams(location.hash.slice(1));
 history.replaceState(null, "", location.pathname + location.search);
 
+// One tab-local public appearance entry. Never store tokens, preview settings,
+// identities, flags or conversation data. Reuse only after server validation.
+const appearanceKey = "uc:public-appearance:v1";
+type Appearance = {
+  assistant: string;
+  etag: string;
+  configuration: Info["configuration"];
+};
+function readAppearance(): Appearance | undefined {
+  try {
+    const value = JSON.parse(
+      sessionStorage.getItem(appearanceKey) ?? "null",
+    ) as Appearance | null;
+    const config = value?.configuration;
+    if (
+      value?.assistant === assistant &&
+      typeof value.etag === "string" &&
+      value.etag.startsWith("public-appearance-v1:") &&
+      config &&
+      typeof config.name === "string" &&
+      typeof config.welcome_message === "string" &&
+      typeof config.color === "string" &&
+      Array.isArray(config.suggested_questions)
+    )
+      return value;
+  } catch {
+    /* Unavailable or malformed storage: request a fresh configuration. */
+  }
+}
+function saveAppearance(value: Appearance) {
+  try {
+    sessionStorage.setItem(appearanceKey, JSON.stringify(value));
+  } catch {
+    /* Storage optional. */
+  }
+}
+
 function PublicChat() {
   const [info, setInfo] = useState<Info>();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -49,17 +86,41 @@ function PublicChat() {
             `/v1/assistants/${assistant}/widget-info`,
           );
         } else {
-          const result = await client.request<Info & { access_token: string }>(
-            `/v1/public/assistants/${assistant}/sessions`,
-            {
-              method: "POST",
-              body: JSON.stringify({
-                identity_token: initial.get("identity") || "",
-              }),
-            },
-          );
+          const cached = readAppearance();
+          const result = await client.request<
+            Omit<Info, "configuration"> & {
+              configuration: Info["configuration"] | null;
+              access_token: string;
+              configuration_etag?: string;
+              configuration_unchanged?: boolean;
+            }
+          >(`/v1/public/assistants/${assistant}/sessions`, {
+            method: "POST",
+            body: JSON.stringify({
+              identity_token: initial.get("identity") || "",
+              compact_configuration: true,
+              configuration_etag: cached?.etag ?? "",
+            }),
+          });
           client.token = result.access_token;
-          data = result;
+          const appearance =
+            result.configuration ??
+            (result.configuration_unchanged &&
+            result.configuration_etag === cached?.etag
+              ? cached?.configuration
+              : undefined);
+          if (!appearance)
+            throw new Error(
+              "Chat configuration could not be loaded. Reload to try again.",
+            );
+          if (result.configuration_etag && result.configuration) {
+            saveAppearance({
+              assistant,
+              etag: result.configuration_etag,
+              configuration: result.configuration,
+            });
+          }
+          data = { ...result, configuration: appearance };
         }
         const provider = await client.request<{ status: string }>(
           `/v1/assistants/${assistant}/provider/status`,
