@@ -98,15 +98,19 @@ export function ChatScreen({ studio }: { studio: StudioState }) {
                         ? "HUMAN AGENT"
                         : m.provisional
                           ? "AI TEXT · PROVISIONAL"
-                          : m.mode === "extractive"
-                            ? "SOURCE PASSAGES"
-                            : m.mode === "cached"
-                              ? "REUSED AI ANSWER · CHECK SOURCES"
-                              : m.mode === "backup"
-                                ? "BACKUP AI ANSWER · CHECK SOURCES"
-                                : m.mode === "economy"
-                                  ? "LOWER-RATE AI ANSWER · CHECK SOURCES"
-                                  : "ASSISTANT · CHECK SOURCES"}
+                          : m.mode === "faq"
+                            ? "APPROVED FAQ · NO AI REQUEST"
+                            : m.mode === "faq_conflict"
+                              ? "FAQ NEEDS REVIEW"
+                              : m.mode === "extractive"
+                                ? "SOURCE PASSAGES"
+                                : m.mode === "cached"
+                                  ? "REUSED AI ANSWER · CHECK SOURCES"
+                                  : m.mode === "backup"
+                                    ? "BACKUP AI ANSWER · CHECK SOURCES"
+                                    : m.mode === "economy"
+                                      ? "LOWER-RATE AI ANSWER · CHECK SOURCES"
+                                      : "ASSISTANT · CHECK SOURCES"}
               </small>
               <p>{m.text}</p>
               {m.action && (

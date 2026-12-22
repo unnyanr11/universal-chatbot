@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type StudioState } from "../useStudio";
 import { client } from "../model";
+import { FAQBatch } from "../features/FAQBatch";
 import { WebsiteSync } from "../features/WebsiteSync";
 import { KnowledgeQuality } from "../features/KnowledgeQuality";
 import { type Citation } from "../../../../packages/js-sdk/index";
@@ -33,7 +34,8 @@ export function KnowledgeScreen({
   const [faqQuestion, setFaqQuestion] = useState("");
   const [faqAnswer, setFaqAnswer] = useState("");
   async function uploadFiles(files: File[]) {
-    if (!files.length || !assistant || busy) return;
+    if (!files.length || !assistant || busy) return [];
+    const acceptedIndices: number[] = [];
     await action(async () => {
       const failures: string[] = [];
       let accepted = 0;
@@ -50,6 +52,7 @@ export function KnowledgeScreen({
               body: data,
             });
             accepted++;
+            acceptedIndices.push(index);
           } catch (failure) {
             failures.push(
               `${file.name}: ${failure instanceof Error ? failure.message : "Upload failed"}`,
@@ -65,6 +68,7 @@ export function KnowledgeScreen({
         setProgress("");
       }
     });
+    return acceptedIndices;
   }
   return (
     <>
@@ -181,6 +185,11 @@ export function KnowledgeScreen({
             </button>
           </form>
         </details>
+        <FAQBatch
+          key={assistant}
+          disabled={busy || !assistant}
+          upload={uploadFiles}
+        />
         {docs.length === 0 ? (
           <div className="empty">
             ▤<h3>Your assistant is ready to learn</h3>

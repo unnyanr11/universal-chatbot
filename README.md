@@ -16,6 +16,8 @@ A self-hostable, local-first assistant platform with a React admin application, 
 - Tool contracts/sandbox, explicit-consent expiring preference records, workspace data export/erasure, audit and measured analytics.
 - Durable in-app reminders, typed JS/SSE client, reusable React component and a React Native source example.
 
+Use **Knowledge → Import multiple FAQs from a spreadsheet** to paste and review up to 20 question/answer rows at a time. Preparation is browser-only; accepted rows use the existing customer-runtime source ingestion. Short exact FAQ matches bypass retrieval, embeddings and generation in Automatic mode; multiple matching approved FAQs return a clarification instead of selecting an answer. Publish after indexing to make newly approved FAQs live.
+
 Source-passage mode is a non-generative baseline: it quotes retrieved passages and does not pretend to be model inference. Generated text cannot create controls, manufacture tool results or execute actions.
 
 ## Ready-to-use setup (recommended)

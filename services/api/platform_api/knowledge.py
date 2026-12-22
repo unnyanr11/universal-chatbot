@@ -625,41 +625,53 @@ async def chat(
         retrieval_query = previous_user[:500] + " " + body.text
     widget_session = db.get(WidgetSession, session_digest)
     preview_mode = bool(widget_session and widget_session.preview)
-    evidence = retrieve(
-        db,
-        scope[0].id,
-        retrieval_query,
-        preview=preview_mode,
-        limit=20 if body.retrieval in {"hybrid", "auto"} and os.getenv("OLLAMA_EMBED_MODEL") else 4,
+    from .faq import exact_faq
+
+    direct = (
+        exact_faq(db, scope[0].id, body.text, preview=preview_mode) if body.mode == "auto" else None
     )
-    if body.retrieval != "lexical":
-        from .semantic import semantic_retrieve
-
-        if body.retrieval != "auto" or os.getenv("OLLAMA_EMBED_MODEL"):
-            try:
-                evidence = await semantic_retrieve(
-                    db,
-                    scope[0].id,
-                    retrieval_query,
-                    "hybrid" if body.retrieval == "auto" else body.retrieval,
-                    evidence,
-                    preview=preview_mode,
-                )
-            except HTTPException as exc:
-                if body.retrieval != "auto" or exc.detail not in {
-                    "LOCAL_EMBEDDINGS_UNAVAILABLE",
-                    "SEMANTIC_INDEX_NOT_READY",
-                }:
-                    raise
-    from .semantic import diverse_passages
-
-    evidence = diverse_passages(evidence, 4)
-    answer = "I don't have enough information in the approved sources to answer that. Try adding a source or rephrasing your question."
-    if evidence:
-        answer = "Relevant passages from your sources:\n\n" + "\n\n".join(
-            f"[{i}] {item['text']}" for i, item in enumerate(evidence, 1)
+    if direct:
+        answer, evidence, selected_mode = direct
+    else:
+        evidence = retrieve(
+            db,
+            scope[0].id,
+            retrieval_query,
+            preview=preview_mode,
+            limit=20
+            if body.retrieval in {"hybrid", "auto"} and os.getenv("OLLAMA_EMBED_MODEL")
+            else 4,
         )
-    selected_mode = body.mode
+        if body.retrieval != "lexical":
+            from .semantic import semantic_retrieve
+
+            if body.retrieval != "auto" or os.getenv("OLLAMA_EMBED_MODEL"):
+                try:
+                    evidence = await semantic_retrieve(
+                        db,
+                        scope[0].id,
+                        retrieval_query,
+                        "hybrid" if body.retrieval == "auto" else body.retrieval,
+                        evidence,
+                        preview=preview_mode,
+                    )
+                except HTTPException as exc:
+                    if body.retrieval != "auto" or exc.detail not in {
+                        "LOCAL_EMBEDDINGS_UNAVAILABLE",
+                        "SEMANTIC_INDEX_NOT_READY",
+                    }:
+                        raise
+        from .semantic import diverse_passages
+
+        evidence = diverse_passages(evidence, 4)
+        answer = "I don't have enough information in the approved sources to answer that. Try adding a source or rephrasing your question."
+        if evidence:
+            answer = "Relevant passages from your sources:\n\n" + "\n\n".join(
+                f"[{i}] {item['text']}" for i, item in enumerate(evidence, 1)
+            )
+        selected_mode = (
+            ("model" if evidence else "extractive") if body.mode == "auto" else body.mode
+        )
     cache_key = cached_message_id = None
     published_number = 0
     settings_revision = 0
@@ -667,34 +679,6 @@ async def chat(
     cache_candidate = False
     backup = None
     used_backup = False
-    if body.mode == "auto":
-        selected_mode = "extractive"
-
-        # Direct FAQ answers save generation calls without guessing answers from
-        # merely similar questions. Only a complete single-chunk structured FAQ qualifies.
-        def normalize(value):
-            return " ".join(re.findall(r"\w+", value.casefold()))
-
-        matches = []
-        for item in evidence:
-            if not item["title"].startswith("FAQ - "):
-                continue
-            match = re.fullmatch(r"Question: ([^\n]+)\nAnswer: (.+)", item["text"], re.S)
-            if match and normalize(match[1]) == normalize(body.text):
-                matches.append((item, match[2]))
-        if len(matches) == 1:
-            item, exact_answer = matches[0]
-            if (
-                db.scalar(
-                    select(func.count())
-                    .select_from(Chunk)
-                    .where(Chunk.document_id == item["document_id"])
-                )
-                == 1
-            ):
-                answer, evidence, selected_mode = "[1] " + exact_answer, [item], "faq"
-        if evidence and selected_mode != "faq":
-            selected_mode = "model"
     if evidence and selected_mode in {"local", "model"}:
         settings = db.get(AssistantSettings, scope[0].id)
         config = json.loads(settings.configuration) if settings else {}
@@ -924,7 +908,7 @@ async def chat(
     if len(active) != len(evidence):
         answer, active = "The sources changed. Please ask again.", []
         cache_candidate = False
-        if selected_mode in {"cached", "backup", "economy"}:
+        if selected_mode in {"cached", "backup", "economy", "faq", "faq_conflict"}:
             selected_mode = "extractive"
     if handoff:
         cache_candidate = False
