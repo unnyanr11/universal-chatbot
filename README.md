@@ -24,6 +24,8 @@ Use **Knowledge → Import multiple FAQs from a spreadsheet** to paste and revie
 
 Keyword retrieval sends narrow corpus metadata, ranks matches with bounded top-K selection, and fetches titles and text only for the candidates. Searches with no matches skip source hydration; citations use a narrow projection, and transcript restoration batches unique source lookups instead of querying per message. The same BM25 scoring, source visibility, and citation order are preserved. No new schema or central processing is needed for these Python optimizations.
 
+**Visual knowledge library:** organize sources into folders and tags, search/filter the loaded source list, and bulk include or exclude ready sources from the next draft. Existing publications remain pinned. Edit ready TXT/Markdown sources as immutable revisions: identical content is a no-op, changed text is indexed separately using the existing chunk/embedding reuse, and the owner explicitly activates the ready revision before publishing. Old revisions are retained for publication history; permanent deletion still redacts cited answers. Disable website sync before excluding watched sources. The visual library currently loads up to 100 sources; schema 19 adds the source organization metadata table on the executing runtime.
+
 Source-passage mode is a non-generative baseline: it quotes retrieved passages and does not pretend to be model inference. Generated text cannot create controls, manufacture tool results or execute actions.
 
 ## Ready-to-use setup (recommended)

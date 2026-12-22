@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type StudioState } from "../useStudio";
 import { client } from "../model";
 import { KnowledgeGaps } from "../features/KnowledgeGaps";
+import { SourceControls } from "../features/SourceControls";
 import { FAQBatch } from "../features/FAQBatch";
 import { WebsiteSync } from "../features/WebsiteSync";
 import { KnowledgeQuality } from "../features/KnowledgeQuality";
@@ -34,6 +35,51 @@ export function KnowledgeScreen({
   const [progress, setProgress] = useState("");
   const [faqQuestion, setFaqQuestion] = useState("");
   const [faqAnswer, setFaqAnswer] = useState("");
+  const [filter, setFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [selected, setSelected] = useState<string[]>([]);
+  useEffect(() => {
+    setFilter("");
+    setCategoryFilter("");
+    setStatusFilter("all");
+    setSelected([]);
+  }, [assistant]);
+  const categories = [
+    ...new Set(docs.map((doc) => doc.category || "").filter(Boolean)),
+  ].sort();
+  const visibleDocs = docs.filter(
+    (doc) =>
+      (!categoryFilter || doc.category === categoryFilter) &&
+      (statusFilter === "all" ||
+        (statusFilter === "published"
+          ? doc.published
+          : doc.status === statusFilter)) &&
+      [doc.title, doc.category, ...(doc.tags ?? [])]
+        .join(" ")
+        .toLowerCase()
+        .includes(filter.trim().toLowerCase()),
+  );
+  const readySelected = docs.filter(
+    (doc) =>
+      selected.includes(doc.id) &&
+      (doc.processing_status ?? doc.status) === "ready",
+  );
+  async function changeSelection(included: boolean) {
+    if (!readySelected.length || busy) return;
+    await action(async () => {
+      await client.request(bot("/documents/draft-selection"), {
+        method: "POST",
+        body: JSON.stringify({
+          document_ids: readySelected.map((doc) => doc.id),
+          included,
+        }),
+      });
+      setSelected([]);
+      await refreshDocs();
+      setNotice("Draft selection updated. Publish to update live chat.");
+    });
+  }
   async function uploadFiles(files: File[]) {
     if (!files.length || !assistant || busy) return [];
     const acceptedIndices: number[] = [];
@@ -82,6 +128,13 @@ export function KnowledgeScreen({
               Image/scanned OCR requires operator setup
             </p>
           </div>
+          <button
+            type="button"
+            disabled={busy || !assistant}
+            onClick={() => void action(refreshDocs)}
+          >
+            Refresh sources
+          </button>
           <label className="upload">
             ＋ Add source
             <input
@@ -191,6 +244,91 @@ export function KnowledgeScreen({
           disabled={busy || !assistant}
           upload={uploadFiles}
         />
+        {!!docs.length && (
+          <>
+            <div className="form-grid">
+              <label>
+                Search sources, folders or tags
+                <input
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                />
+              </label>
+              <label>
+                Folder
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                >
+                  <option value="">All folders</option>
+                  {categories.map((category) => (
+                    <option key={category}>{category}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Source status
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="all">All statuses</option>
+                  <option value="ready">Included and ready</option>
+                  <option value="archived">Excluded from draft</option>
+                  <option value="published">Published</option>
+                  <option value="failed">Failed</option>
+                </select>
+              </label>
+            </div>
+            <p className="fine">
+              {visibleDocs.length} of {docs.length} loaded sources.{" "}
+              {docs.length >= 100 &&
+                "The current list is limited to 100 sources."}{" "}
+              Excluding a source changes the next publication, not the existing
+              live version.
+            </p>
+            <div className="button-row">
+              <button
+                disabled={
+                  busy ||
+                  !visibleDocs.some(
+                    (doc) => (doc.processing_status ?? doc.status) === "ready",
+                  )
+                }
+                onClick={() =>
+                  setSelected(
+                    visibleDocs
+                      .filter(
+                        (doc) =>
+                          (doc.processing_status ?? doc.status) === "ready",
+                      )
+                      .slice(0, 50)
+                      .map((doc) => doc.id),
+                  )
+                }
+              >
+                Select visible ready sources (up to 50)
+              </button>
+              <button
+                disabled={busy || !readySelected.length}
+                onClick={() => void changeSelection(true)}
+              >
+                Include selected in draft
+              </button>
+              <button
+                disabled={busy || !readySelected.length}
+                onClick={() => void changeSelection(false)}
+              >
+                Exclude selected from draft
+              </button>
+              {!!selected.length && (
+                <button disabled={busy} onClick={() => setSelected([])}>
+                  Clear selection ({selected.length})
+                </button>
+              )}
+            </div>
+          </>
+        )}
         {docs.length === 0 ? (
           <div className="empty">
             ▤<h3>Your assistant is ready to learn</h3>
@@ -198,8 +336,26 @@ export function KnowledgeScreen({
           </div>
         ) : (
           <div className="source-list">
-            {docs.map((d) => (
+            {!visibleDocs.length && <p>No sources match your filters.</p>}
+            {visibleDocs.map((d) => (
               <article key={d.id}>
+                <input
+                  type="checkbox"
+                  aria-label={"Select " + d.title}
+                  checked={selected.includes(d.id)}
+                  disabled={
+                    busy ||
+                    (d.processing_status ?? d.status) !== "ready" ||
+                    (!selected.includes(d.id) && selected.length >= 50)
+                  }
+                  onChange={(e) =>
+                    setSelected((old) =>
+                      e.target.checked
+                        ? [...old, d.id]
+                        : old.filter((id) => id !== d.id),
+                    )
+                  }
+                />
                 <div className="file-icon">▤</div>
                 <div className="grow">
                   <strong>{d.title}</strong>
@@ -208,6 +364,13 @@ export function KnowledgeScreen({
                   </small>
                 </div>
                 <span className={"badge " + d.status}>{d.status}</span>
+                {d.status === "archived" &&
+                  d.processing_status &&
+                  d.processing_status !== "ready" && (
+                    <span className="badge">{d.processing_status}</span>
+                  )}
+                {d.published && <span className="badge ready">Published</span>}
+                <SourceControls key={d.id} doc={d} studio={studio} />
                 {d.website && (
                   <WebsiteSync
                     key={d.website.id}
@@ -215,7 +378,7 @@ export function KnowledgeScreen({
                     studio={studio}
                   />
                 )}
-                {d.status === "failed" && (
+                {(d.processing_status ?? d.status) === "failed" && (
                   <button
                     disabled={busy}
                     onClick={() =>

@@ -572,6 +572,21 @@ class ArchivedDocument(Base):
     )
 
 
+class DocumentOrganization(Base):
+    """Draft-only labels and immutable text revision lineage."""
+
+    __tablename__ = "document_organization"
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    category: Mapped[str] = mapped_column(default="")
+    tags: Mapped[str] = mapped_column(default="[]")
+    revision: Mapped[int] = mapped_column(default=1)
+    replaces_document_id: Mapped[str | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), unique=True
+    )
+
+
 class WebsiteWatch(Base):
     __tablename__ = "website_watches"
     id: Mapped[str] = mapped_column(primary_key=True, default=identifier)

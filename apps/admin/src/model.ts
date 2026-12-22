@@ -32,6 +32,14 @@ export type Document = {
   status: string;
   error: string;
   website?: WebsiteWatch | null;
+  processing_status?: string;
+  draft_included?: boolean;
+  published?: boolean;
+  kind?: string;
+  category?: string;
+  tags?: string[];
+  organization_revision?: number;
+  replaces_document_id?: string | null;
 };
 export type Service = {
   id: string;

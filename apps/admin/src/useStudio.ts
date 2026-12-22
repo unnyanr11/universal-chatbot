@@ -232,7 +232,9 @@ export function useStudio() {
   }, [assistant, runtimeRequired]);
   // Poll only while ingestion is pending, and never overlap requests.
   const processing = docs.some((doc) =>
-    ["queued", "processing", "running"].includes(doc.status),
+    ["queued", "processing", "running"].includes(
+      doc.processing_status ?? doc.status,
+    ),
   );
   useEffect(() => {
     if (!assistant || !processing || runtimeRequired) return;

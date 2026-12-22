@@ -28,6 +28,7 @@ from .database import (
     ChunkTerm,
     Conversation,
     Document,
+    DocumentOrganization,
     Embedding,
     Job,
     Membership,
@@ -248,17 +249,21 @@ async def upload(file: UploadFile, scope=Depends(assistant_scope), db=Depends(da
 
 @router.get("/assistants/{assistant_id}/documents")
 def documents(scope=Depends(assistant_scope), db=Depends(database)):
+    from .knowledge_library import organization_info, published_ids
     from .website_sync import watch_info
 
+    live_ids = published_ids(db, scope[0].id)
     rows = db.execute(
-        select(Document, ArchivedDocument.document_id, WebsiteWatch)
+        select(Document, ArchivedDocument.document_id, WebsiteWatch, DocumentOrganization)
         .outerjoin(ArchivedDocument, ArchivedDocument.document_id == Document.id)
         .outerjoin(WebsiteWatch, WebsiteWatch.document_id == Document.id)
+        .outerjoin(DocumentOrganization, DocumentOrganization.document_id == Document.id)
         .where(Document.assistant_id == scope[0].id)
         .order_by(Document.created_at, Document.id)
-        .limit(100)
+        .limit(101)
     ).all()
     return {
+        "truncated": len(rows) > 100,
         "items": [
             {
                 "id": d.id,
@@ -266,9 +271,14 @@ def documents(scope=Depends(assistant_scope), db=Depends(database)):
                 "status": "archived" if archived else d.status,
                 "error": d.error,
                 "website": watch_info(watch) if watch else None,
+                "processing_status": d.status,
+                "draft_included": not bool(archived),
+                "published": (d.id, d.content_hash) in live_ids,
+                "kind": d.kind,
+                **organization_info(organization),
             }
-            for d, archived, watch in rows
-        ]
+            for d, archived, watch, organization in rows[:100]
+        ],
     }
 
 

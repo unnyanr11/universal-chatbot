@@ -10,7 +10,14 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .context import assistant_scope, database, require_writer
-from .database import ArchivedDocument, Document, Job, PublicWorkspace, WebsiteWatch
+from .database import (
+    ArchivedDocument,
+    Document,
+    DocumentOrganization,
+    Job,
+    PublicWorkspace,
+    WebsiteWatch,
+)
 from .remote import RemoteError, read_page
 from .runtime_policy import managed_assistants, managed_documents
 
@@ -163,6 +170,7 @@ def check_once(sessions):
             .join(Document, Document.id == WebsiteWatch.document_id)
             .where(
                 Document.status == "ready",
+                Document.id.not_in(select(ArchivedDocument.document_id)),
                 Document.assistant_id.in_(managed_assistants()),
                 WebsiteWatch.interval_hours > 0,
                 WebsiteWatch.next_check <= now,
@@ -179,6 +187,7 @@ def check_once(sessions):
             .where(
                 WebsiteWatch.id == candidate,
                 WebsiteWatch.document_id.in_(managed_documents()),
+                WebsiteWatch.document_id.not_in(select(ArchivedDocument.document_id)),
                 WebsiteWatch.interval_hours > 0,
                 WebsiteWatch.next_check <= now,
                 WebsiteWatch.replacement_id.is_(None),
@@ -233,6 +242,13 @@ def finish_revision(db, document):
         select(WebsiteWatch).where(WebsiteWatch.replacement_id == document.id).with_for_update()
     )
     if watch and document.status == "ready":
+        labels = db.get(DocumentOrganization, watch.document_id)
+        if labels and not db.get(DocumentOrganization, document.id):
+            db.add(
+                DocumentOrganization(
+                    document_id=document.id, category=labels.category, tags=labels.tags
+                )
+            )
         db.add(ArchivedDocument(document_id=watch.document_id))
         watch.document_id = document.id
         watch.replacement_id = None

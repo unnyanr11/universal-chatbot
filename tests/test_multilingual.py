@@ -127,5 +127,5 @@ def test_revision_17_migration_marks_existing_index_stale(tmp_path):
     migrate(url)
     with engine.connect() as db:
         assert db.execute(text("SELECT tokenizer_version FROM chunk_lexical")).scalar() == 1
-        assert db.execute(text("SELECT MAX(version) FROM schema_version")).scalar() == 18
+        assert db.execute(text("SELECT MAX(version) FROM schema_version")).scalar() == 19
     engine.dispose()

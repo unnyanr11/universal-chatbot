@@ -4,7 +4,7 @@ from sqlalchemy import inspect, text
 
 from .database import Base, connect, environment_database_url, is_supabase_database
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 
 def protect_supabase_tables(conn):
