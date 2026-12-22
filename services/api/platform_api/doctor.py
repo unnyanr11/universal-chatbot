@@ -5,6 +5,7 @@ import platform
 import shutil
 
 from .inference import OllamaProvider
+from .resource_guard import sample_pressure
 
 
 async def main():
@@ -16,6 +17,8 @@ async def main():
             {
                 "python": platform.python_version(),
                 "ram_gib": memory,
+                "resource_guard_enabled": os.getenv("RUNTIME_RESOURCE_GUARD") == "1",
+                "resource_pressure": sample_pressure().report(),
                 "free_disk_gib": round(shutil.disk_usage(".").free / 1024**3, 1),
                 "docker_installed": bool(shutil.which("docker")),
                 "ollama_installed": bool(shutil.which("ollama")),

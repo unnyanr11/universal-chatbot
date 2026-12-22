@@ -452,6 +452,7 @@ async def search(
                 used_method,
                 passages,
                 cache=request.app.state.query_embedding_cache,
+                gate=request.app.state.inference_gate,
             )
         except HTTPException as exc:
             if method != "auto" or exc.detail not in {
@@ -824,6 +825,7 @@ async def chat(
                         evidence,
                         preview=preview_mode,
                         cache=request.app.state.query_embedding_cache,
+                        gate=request.app.state.inference_gate,
                     )
                 except HTTPException as exc:
                     if body.retrieval != "auto" or exc.detail not in {

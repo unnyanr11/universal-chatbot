@@ -1,5 +1,6 @@
 """Bounded tenant-scoped vector retrieval with optional SQL ranking."""
 
+import asyncio
 import heapq
 import json
 import math
@@ -13,6 +14,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from .database import Chunk, Document, Embedding, EmbeddingPayload
 from .embedding_storage import payload_join, resolved_vector
 from .inference import ProviderUnavailable, embed_texts
+from .resource_guard import guard
 from .retrieval_scope import visible_documents
 from .vector_index import hnsw_rank
 
@@ -127,16 +129,28 @@ def postgres_rank(db, statement, vector):
     return best
 
 
-async def semantic_retrieve(db, assistant_id, query, method, lexical, *, preview=False, cache=None):
+async def semantic_retrieve(
+    db, assistant_id, query, method, lexical, *, preview=False, cache=None, gate=None
+):
+    if guard.busy():
+        raise HTTPException(503, "LOCAL_EMBEDDINGS_UNAVAILABLE")
     model = os.getenv("OLLAMA_EMBED_MODEL", "")
     base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
     key = cache.key(assistant_id, base_url, model, query) if cache and model else None
     vector = cache.get(key) if key is not None else None
     if vector is None:
+        acquired = False
         try:
-            vector = (await embed_texts(base_url, model, [query]))[0]
-        except ProviderUnavailable:
+            if gate is not None:
+                await asyncio.wait_for(gate.acquire(), timeout=0.1)
+                acquired = True
+            async with asyncio.timeout(65):
+                vector = (await embed_texts(base_url, model, [query]))[0]
+        except (ProviderUnavailable, TimeoutError):
             raise HTTPException(503, "LOCAL_EMBEDDINGS_UNAVAILABLE") from None
+        finally:
+            if acquired:
+                gate.release()
         if key is not None:
             cache.remember(key, vector)
     statement = candidates(db, assistant_id, model, preview=preview)

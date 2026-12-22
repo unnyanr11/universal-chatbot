@@ -204,3 +204,8 @@ For the advanced knowledge, optional OCR, Excel, evaluation and workflow-map inc
 the API to reuse exact semantic query vectors for up to two minutes, with at most 512 entries
 and 4 MiB of packed vectors per process. Searches still check current source visibility; no
 search results or raw queries are cached. See [runtime configuration](docs/USER_OWNED_RUNTIME.md#repeated-semantic-queries).
+
+**Optional resource-aware runtime protection:** set `RUNTIME_RESOURCE_GUARD=1` on the
+customer's API and worker to defer heavy work under local memory or CPU pressure. The
+[resource guard configuration](docs/USER_OWNED_RUNTIME.md#resource-aware-runtime-admission)
+explains the thresholds, local doctor report and measurement limitations.

@@ -145,3 +145,14 @@ Public workspaces now default to external runtimes. The shared application retai
   and publication changes cannot be bypassed by cached vectors.
 - Default off for retention-sensitive installations; actual model-call and egress savings depend
   on repetition and runtime configuration. No schema change.
+
+### Local load admission
+
+- Optional `RUNTIME_RESOURCE_GUARD=1` samples available memory and cgroup v2 CPU pressure
+  locally every five seconds. Busy worker loops defer indexing, website checks and lexical
+  backfill, preserving queued attempts while keeping periodic maintenance and webhook delivery.
+- Local generation and semantic retrieval respect pressure; automatic lexical fallback remains.
+  API query embedding misses additionally share the existing per-process generation semaphore
+  even when the guard is disabled. Admission and total model-call deadlines are bounded.
+- Doctor reports observed pressure locally; no new table, external telemetry, extra DB calls or
+  central data transfer. This is advisory admission, not a GPU monitor or cross-container quota.

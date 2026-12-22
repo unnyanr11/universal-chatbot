@@ -5,6 +5,7 @@ from typing import Protocol
 
 import httpx
 
+from .resource_guard import guard
 from .token_report import local_usage
 
 
@@ -41,6 +42,8 @@ class OllamaProvider:
             return {"status": "unavailable", "reason": "Cannot verify local model server"}
 
     async def complete(self, prompt: str):
+        if guard.busy():
+            raise ProviderUnavailable(code="RUNTIME_BUSY")
         try:
             await asyncio.wait_for(self._gate.acquire(), timeout=0.1)
         except TimeoutError:
@@ -111,6 +114,8 @@ async def _ollama_stream(provider: OllamaProvider, prompt: str):
 
     if not provider.model:
         raise ProviderUnavailable("Local model is unconfigured")
+    if guard.busy():
+        raise ProviderUnavailable(code="RUNTIME_BUSY")
     try:
         await asyncio.wait_for(provider._gate.acquire(), timeout=0.1)
     except TimeoutError:

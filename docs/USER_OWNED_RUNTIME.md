@@ -86,3 +86,28 @@ retrieval retain their keyword path and fallback behavior. Pure semantic searche
 keyword-ranking query. Separate API workers do not share cache entries, and concurrent misses may
 still invoke the model independently. No extra database, cache server, central traffic or schema
 migration is required.
+
+### Resource-aware runtime admission
+
+On resource-constrained customer servers, set `RUNTIME_RESOURCE_GUARD=1` in the runtime's
+environment (or Compose `.env`) and restart the API and worker. This optional guard reads local
+Linux memory availability and cgroup v2 memory and CPU pressure files, with a five-second
+process-local sampling interval. It uses the smaller of the observed host and finite cgroup memory
+budgets, subtracts reclaimable inactive file cache, and treats available memory below 10% (clamped
+to 32–256 MiB) or CPU pressure `some avg10` of at least 50% as busy. Missing measurements do not
+block execution. On platforms without these Linux files, the guard may have no usable readings.
+
+The worker defers new document claims, website checks and lexical backfill under pressure, then
+rechecks after 15 seconds. Queued ingestion retains its retry budget. Routine expiry and reminder
+maintenance still runs; webhook delivery continues at the reduced loop frequency. Already started
+jobs are not interrupted. Local generation and semantic retrieval reject new heavy work while
+busy; automatic retrieval can fall back to lexical, and existing generation fallback rules still
+apply. Independently of the optional guard, query embedding misses share the API process's existing
+generation semaphore, with a 100 ms admission deadline and 65 s overall embedding deadline.
+
+Run `python -m platform_api.doctor` on the runtime for local pressure and guard status. No metrics
+are sent to the shared platform or stored in the database. The probe is advisory, not an OS quota:
+it does not measure GPU/VRAM, siblings in other containers, remote model hosts or remote database
+load, and per-process concurrency limits do not coordinate separate replicas. Set container/model
+server limits separately for hard resource isolation. Guard defaults off to avoid imposing
+unmeasured deployment-specific admission thresholds.

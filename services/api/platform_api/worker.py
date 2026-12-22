@@ -32,6 +32,7 @@ from .database import (
 from .embedding_storage import lock_assistant, store_shared
 from .incremental import copy_embeddings, copy_lexical, reusable_chunks
 from .inference import ProviderUnavailable, embed_texts
+from .resource_guard import guard
 from .runtime_policy import (
     control_plane_only,
     managed_assistants,
@@ -52,12 +53,14 @@ def expire_records(db, now):
         db.execute(delete(model).where(model.expires_at <= now))
 
 
-def run_once(sessions, *, maintenance=True):
+def run_once(sessions, *, maintenance=True, allow_ingestion=True):
     now = int(time.time())
     if control_plane_only():
         if maintenance:
             with sessions.begin() as db:
                 expire_records(db, now)
+        return False
+    if not allow_ingestion and not maintenance:
         return False
     token = secrets.token_hex(16)
     with sessions.begin() as db:
@@ -97,34 +100,38 @@ def run_once(sessions, *, maintenance=True):
                     document.error = (
                         "Worker retry budget exhausted. Delete and re-upload the source."
                     )
-        candidate = db.scalar(
-            select(Job.id)
-            .where(
-                Job.document_id.in_(managed_documents()),
-                Job.attempts < 3,
-                or_(Job.state == "queued", and_(Job.state == "running", Job.lease_until < now)),
-            )
-            .order_by(Job.id)
-            .limit(1)
-        )
         claimed = None
-        if candidate:
-            claimed = db.execute(
-                update(Job)
+        if allow_ingestion:
+            candidate = db.scalar(
+                select(Job.id)
                 .where(
-                    Job.id == candidate,
                     Job.document_id.in_(managed_documents()),
                     Job.attempts < 3,
                     or_(Job.state == "queued", and_(Job.state == "running", Job.lease_until < now)),
                 )
-                .values(
-                    state="running",
-                    lease_until=now + 60,
-                    lease_token=token,
-                    attempts=Job.attempts + 1,
-                )
-                .returning(Job.document_id)
-            ).scalar_one_or_none()
+                .order_by(Job.id)
+                .limit(1)
+            )
+            if candidate:
+                claimed = db.execute(
+                    update(Job)
+                    .where(
+                        Job.id == candidate,
+                        Job.document_id.in_(managed_documents()),
+                        Job.attempts < 3,
+                        or_(
+                            Job.state == "queued",
+                            and_(Job.state == "running", Job.lease_until < now),
+                        ),
+                    )
+                    .values(
+                        state="running",
+                        lease_until=now + 60,
+                        lease_token=token,
+                        attempts=Job.attempts + 1,
+                    )
+                    .returning(Job.document_id)
+                ).scalar_one_or_none()
         if maintenance:
             db.execute(
                 update(Reminder)
@@ -266,10 +273,14 @@ def main():
             from .webhooks import deliver_once
 
             maintenance = time.monotonic() >= maintenance_due
-            ingested = run_once(sessions, maintenance=maintenance)
+            busy = guard.busy()
+            ingested = run_once(sessions, maintenance=maintenance, allow_ingestion=not busy)
             if maintenance:
                 maintenance_due = time.monotonic() + 60
             delivered = deliver_once(sessions)
+            if busy:
+                time.sleep(15)
+                continue
             from .website_sync import check_once
 
             checked = check_once(sessions)
