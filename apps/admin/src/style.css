@@ -1589,3 +1589,25 @@ summary {
     grid-template-columns: 1fr;
   }
 }
+
+.workflow-triggers {
+  padding: 18px;
+  margin: 20px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.workflow-trigger-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 8px 0;
+}
+.workflow-trigger-row button {
+  margin-bottom: 8px;
+}
+@media (max-width: 700px) {
+  .workflow-trigger-row {
+    grid-template-columns: 1fr;
+  }
+}

@@ -4,11 +4,19 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .context import database, identity, project_scope
-from .database import Assistant, AuditEvent, Conversation, Message, SupportNote, SupportTicket
+from .database import (
+    Assistant,
+    AuditEvent,
+    Conversation,
+    ConversationWorkflow,
+    Message,
+    SupportNote,
+    SupportTicket,
+)
 from .knowledge import citations
 
 router = APIRouter(prefix="/v1/projects/{project_id}")
@@ -73,9 +81,14 @@ def request_handoff(
             Conversation.user_id == session.user_id,
             Assistant.project_id == scope[0].id,
         )
+        .with_for_update(of=Conversation)
     )
     if not conversation:
         raise HTTPException(404, "CONVERSATION_NOT_FOUND")
+
+    db.execute(
+        delete(ConversationWorkflow).where(ConversationWorkflow.conversation_id == conversation.id)
+    )
     ticket = db.scalar(
         select(SupportTicket).where(SupportTicket.conversation_id == conversation.id)
     )
@@ -109,6 +122,7 @@ def request_handoff(
             else:
                 db.rollback()
                 ticket = db.get(SupportTicket, ticket.id)
+        db.commit()
         return ticket_record(ticket)
     ticket = SupportTicket(
         project_id=scope[0].id,

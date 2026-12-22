@@ -265,6 +265,7 @@ def create_app(database_url=None, provider=None):
                     **settings_record(db, source)["configuration"],
                     "name": body.name,
                     "allowed_domains": [],
+                    "workflow_triggers": [],
                 }
             ).model_dump()
         assistant = Assistant(

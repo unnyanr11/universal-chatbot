@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .context import assistant_scope, database, identity, project_scope, require_writer
+from .conversation_workflows import Trigger, validate_triggers
 from .database import (
     Assistant,
     AssistantSettings,
@@ -56,6 +57,7 @@ class Configuration(BaseModel):
     languages: list[str] = Field(default_factory=lambda: ["en"], min_length=1, max_length=10)
     suggested_questions: list[str] = Field(default_factory=list, max_length=6)
     allowed_domains: list[str] = Field(default_factory=list, max_length=20)
+    workflow_triggers: list[Trigger] = Field(default_factory=list, max_length=10)
 
     @field_validator("timezone")
     @classmethod
@@ -159,6 +161,7 @@ def save_configuration(
     require_writer(scope)
     assistant = scope[0]
     settings = db.get(AssistantSettings, assistant.id)
+    validate_triggers(db, assistant.project_id, body.configuration.workflow_triggers)
     data = body.configuration.model_dump()
     if not settings:
         if body.revision != 0:
@@ -211,6 +214,11 @@ def publish(
     ).scalar_one_or_none()
     if not locked:
         raise HTTPException(409, "CONFIGURATION_CHANGED_REFRESH")
+    validate_triggers(
+        db,
+        assistant.project_id,
+        Configuration.model_validate_json(settings.configuration).workflow_triggers,
+    )
     number = (
         db.scalar(
             select(func.max(AssistantVersion.number)).where(

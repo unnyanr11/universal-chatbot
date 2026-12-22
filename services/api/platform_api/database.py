@@ -347,6 +347,22 @@ class WorkflowRun(Base):
     lease_until: Mapped[int] = mapped_column(default=0)
 
 
+class ConversationWorkflow(Base):
+    """One short-lived state record per conversation; never shared across visitors."""
+
+    __tablename__ = "conversation_workflows"
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    workflow_version_id: Mapped[str] = mapped_column(ForeignKey("workflow_versions.id"), index=True)
+    publication: Mapped[int]
+    preview: Mapped[bool]
+    cursor: Mapped[int]
+    variables: Mapped[str]
+    revision: Mapped[int] = mapped_column(default=1)
+    expires_at: Mapped[int] = mapped_column(index=True)
+
+
 class Embedding(Base):
     __tablename__ = "embeddings"
     __table_args__ = (UniqueConstraint("chunk_id", "model"),)

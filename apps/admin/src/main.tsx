@@ -416,6 +416,7 @@ function App() {
             <Settings
               key={assistant}
               assistant={assistant}
+              project={project}
               onChanged={() => void studio.refreshBranding()}
             />
           </>

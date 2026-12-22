@@ -625,6 +625,13 @@ async def chat(
 
     widget = db.get(WidgetSession, session_digest)
     integration = db.get(AssistantIntegration, scope[0].id) if widget else None
+    from .conversation_workflows import route
+
+    workflow_reply = route(
+        db, scope, conversation_id, body.text, preview=bool(widget and widget.preview)
+    )
+    if workflow_reply is not None:
+        return workflow_reply
     if (
         widget
         and not widget.preview

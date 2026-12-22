@@ -165,7 +165,11 @@ def legacy_profile(assistant_id: str, scope=Depends(project_scope), db=Depends(d
     # Only the vetted configuration fields are portable. Never export keys,
     # identities, conversations, document contents, or website authorizations.
     return Configuration.model_validate(
-        {**settings_record(db, assistant)["configuration"], "allowed_domains": []}
+        {
+            **settings_record(db, assistant)["configuration"],
+            "allowed_domains": [],
+            "workflow_triggers": [],
+        }
     ).model_dump()
 
 
@@ -188,6 +192,7 @@ def import_profile(
         raise HTTPException(409, "ASSISTANT_LIMIT_REACHED")
     config = body.model_dump()
     config["allowed_domains"] = []
+    config["workflow_triggers"] = []
     assistant = Assistant(
         project_id=project.id, name=body.name, welcome_message=body.welcome_message
     )

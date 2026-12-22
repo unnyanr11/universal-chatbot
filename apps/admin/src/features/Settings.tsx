@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { client } from "../model";
 import { LanguageSettings } from "./Languages";
+import { WorkflowTriggers, type WorkflowTrigger } from "./WorkflowTriggers";
 import { ErrorNotice, useResource, useTask, downloadJson } from "./shared";
 export type Config = {
   name: string;
@@ -15,6 +16,7 @@ export type Config = {
   languages: string[];
   suggested_questions: string[];
   allowed_domains: string[];
+  workflow_triggers?: WorkflowTrigger[];
 };
 export type SettingsRecord = {
   revision: number;
@@ -28,9 +30,11 @@ type Version = {
 };
 export function Settings({
   assistant,
+  project,
   onChanged,
 }: {
   assistant: string;
+  project: string;
   onChanged?: () => void;
 }) {
   const root = `/v1/assistants/${assistant}`;
@@ -67,6 +71,14 @@ export function Settings({
       <p role="status">Loading assistant settings…</p>
     );
   const dirty = JSON.stringify(draft) !== JSON.stringify(data.configuration);
+  const phrases = (draft.workflow_triggers ?? []).map((t) =>
+    t.phrase.trim().toLowerCase().replace(/\s+/g, " "),
+  );
+  const triggerProblem = phrases.some((p) => !p || p === "/cancel")
+    ? "Enter a starting phrase for each workflow (other than /cancel)."
+    : new Set(phrases).size !== phrases.length
+      ? "Starting phrases must be unique."
+      : "";
   return (
     <section className="panel">
       <h2>Assistant configuration</h2>
@@ -213,8 +225,23 @@ export function Settings({
         backup has lower rates. Other questions use the primary model. Actual
         costs and answer quality can vary. Save and publish to apply.
       </p>
+      <WorkflowTriggers
+        project={project}
+        values={draft.workflow_triggers ?? []}
+        onChange={(workflow_triggers) =>
+          setDraft({ ...draft, workflow_triggers })
+        }
+      />
+      {triggerProblem && (
+        <p role="alert" className="error">
+          {triggerProblem}
+        </p>
+      )}
       <div className="button-row">
-        <button disabled={job.busy || !dirty} onClick={save}>
+        <button
+          disabled={job.busy || !dirty || !!triggerProblem}
+          onClick={save}
+        >
           Save draft
         </button>
         <button

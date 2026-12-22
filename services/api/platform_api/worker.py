@@ -13,6 +13,8 @@ from sqlalchemy import and_, delete, or_, select, update
 from .database import (
     Booking,
     Chunk,
+    Conversation,
+    ConversationWorkflow,
     Document,
     Embedding,
     IdentityNonce,
@@ -59,6 +61,16 @@ def run_once(sessions, *, maintenance=True):
     with sessions.begin() as db:
         if maintenance:
             expire_records(db, now)
+            db.execute(
+                delete(ConversationWorkflow).where(
+                    ConversationWorkflow.expires_at <= now,
+                    ConversationWorkflow.conversation_id.in_(
+                        select(Conversation.id).where(
+                            Conversation.assistant_id.in_(managed_assistants())
+                        )
+                    ),
+                )
+            )
             db.execute(
                 delete(KnowledgeGapSample).where(
                     KnowledgeGapSample.expires_at <= now,
