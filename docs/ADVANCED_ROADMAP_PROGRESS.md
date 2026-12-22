@@ -208,3 +208,15 @@ Public workspaces now default to external runtimes. The shared application retai
   in customer-owned history.
 - First release intentionally does not support arbitrary URL entry, public-chat execution,
   write requests, dynamic URL parameters or OAuth.
+
+### Visual integration marketplace
+
+- Six local setup recipes for spreadsheet, CRM, commerce, calendar, customer support,
+  and custom HTTPS JSON endpoints, with a visual connection configuration wizard.
+- Connection ID collision check against the approved project catalog, fixed URL validation,
+  credential-slot selection, synthetic response shape checker and JSON entry export.
+- No secret entry, configuration write, external request, polling, migration, or central
+  infrastructure usage beyond the existing approved-connection list. The downloaded
+  entry must be appended and approved by the customer runtime operator.
+- Recipes describe compatible customer-hosted bridges; native platform OAuth, direct
+  third-party connectors, write operations and public-chat REST execution are not implemented.

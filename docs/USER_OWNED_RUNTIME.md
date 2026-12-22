@@ -188,3 +188,29 @@ No central database schema changes, background requests, cloud proxy or central
 credential storage are required. Operator approval is required for every connection;
 OAuth, public-chat actions, arbitrary user-supplied URLs and write operations are not
 supported in this release.
+
+### Integration marketplace
+
+Open **Tools → Integration marketplace** on a customer runtime. Choose a spreadsheet,
+CRM, commerce, calendar, support, or custom REST recipe. The recipe describes a
+non-sensitive value that your own service or API bridge can expose. It is not a native
+OAuth connection to the named third-party platform; the customer must provide the
+compatible fixed HTTPS endpoint and arrange upstream access independently.
+
+Enter a name, a unique connection ID, the endpoint and a response field. Select a
+credential slot only if needed; the actual token never belongs in this form. The example
+response checker runs entirely in browser memory, using synthetic JSON. It checks the
+shape and approximate scalar compatibility, not DNS, authentication or live response
+behavior. The Python runtime remains authoritative (including strict integer parsing).
+
+Download the connection configuration. Append its JSON object to the existing
+REST_CONNECTIONS array, preserving all projects' entries. Do not replace the entire
+catalog with the downloaded single object. Set the chosen REST_TOKEN_* environment
+variable on the API only; avoid accidentally reusing an unrelated credential slot.
+Recreate the API container or restart the native API process with the updated environment.
+Refresh approved connections in Tools, explicitly test the connection, and add
+**Read external API** in Workflows.
+
+The form, examples, validation and export are browser-only; none creates a connection,
+changes the database or contacts an external provider. A real test or explicit live
+Studio workflow may incur costs on the customer's infrastructure.

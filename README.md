@@ -226,3 +226,8 @@ No model requests, database writes or live actions are required for the local pr
 endpoints; Studio users can test a selected connection and use its single scalar value
 in a workflow branch. See [REST setup](docs/USER_OWNED_RUNTIME.md#read-only-rest-connections).
 Public chat and dry runs never contact these services.
+
+**Integration marketplace:** choose a guided spreadsheet, CRM, commerce, calendar,
+support or custom REST recipe in Tools, validate synthetic response shapes locally and
+download a project-scoped connection entry for your runtime administrator.
+[Setup guide](docs/USER_OWNED_RUNTIME.md#integration-marketplace).
