@@ -127,13 +127,18 @@ def postgres_rank(db, statement, vector):
     return best
 
 
-async def semantic_retrieve(db, assistant_id, query, method, lexical, *, preview=False):
+async def semantic_retrieve(db, assistant_id, query, method, lexical, *, preview=False, cache=None):
     model = os.getenv("OLLAMA_EMBED_MODEL", "")
     base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
-    try:
-        vector = (await embed_texts(base_url, model, [query]))[0]
-    except ProviderUnavailable:
-        raise HTTPException(503, "LOCAL_EMBEDDINGS_UNAVAILABLE") from None
+    key = cache.key(assistant_id, base_url, model, query) if cache and model else None
+    vector = cache.get(key) if key is not None else None
+    if vector is None:
+        try:
+            vector = (await embed_texts(base_url, model, [query]))[0]
+        except ProviderUnavailable:
+            raise HTTPException(503, "LOCAL_EMBEDDINGS_UNAVAILABLE") from None
+        if key is not None:
+            cache.remember(key, vector)
     statement = candidates(db, assistant_id, model, preview=preview)
     postgres = db.bind.dialect.name == "postgresql"
     ann = postgres and os.getenv("SEMANTIC_HNSW") == "1"

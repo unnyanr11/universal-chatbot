@@ -68,3 +68,21 @@ After migrating to schema 15, open Settings → Optional backup AI model. Select
 ### AI token usage and estimated costs
 
 After schema 16, open Settings → AI request budget → Token usage and estimated cost. Enter your own model's flat input and output USD prices per million tokens, or leave both blank if unknown. Model changes deactivate old rates. Costs are estimates for reported, priced generation attempts only; missing reports are not free requests. The counters are stored only on the executing runtime, with no additional central database calls.
+
+### Repeated semantic queries
+
+To reduce customer-runtime model traffic, set `QUERY_EMBED_CACHE=1` in the runtime's environment
+(or Compose `.env`) and restart the API. The default is off, and a control-plane-only
+installation never allocates this cache. Each API process can reuse exact query embeddings for
+the same assistant, embedding model and server URL for up to two minutes. It holds at most 512
+entries and 4 MiB of packed vector data plus small index overhead. Entries expire lazily on lookup
+or subsequent cache writes; restart clears all entries. It stores keyed digests (not raw query
+text), but vectors may still encode information about the queries, so enable only where appropriate
+for your data retention policy. Restart the API after replacing model weights under the same tag.
+
+Every search still checks the current knowledge and publication in the runtime database. No
+document, citation or search result is cached, and failures are not cached. Hybrid and automatic
+retrieval retain their keyword path and fallback behavior. Pure semantic searches omit the unused
+keyword-ranking query. Separate API workers do not share cache entries, and concurrent misses may
+still invoke the model independently. No extra database, cache server, central traffic or schema
+migration is required.

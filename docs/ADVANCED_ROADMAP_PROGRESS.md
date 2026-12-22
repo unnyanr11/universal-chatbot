@@ -134,3 +134,14 @@ Public workspaces now default to external runtimes. The shared application retai
 - PostgreSQL and SQLite exact retrieval resolve both storage formats using scoped joins. PostgreSQL uses SQL ranking automatically when deduplication is enabled; keep SEMANTIC_SQL_RANK on when disabling shared writes if minimizing transfer is important. The explicit HNSW build command now creates both legacy and payload indexes for the requested dimension; existing indexes remain valid. If either eligible storage group underfills or lacks an index, bounded exact SQL ranking is used rather than silently excluding it. HNSW recall and resource use remain workload-dependent.
 - Source deletion and shared ingestion serialize ownership changes per assistant in a short transaction, without holding a database lock over extraction or provider calls. Deleting one source retains any payload that another source still references; the last deletion removes the orphan. No shared-cache retention or background cleanup job. A source disappearing during ingestion preserves lexical-only fallback. Operators should use the normal delete API, not manually delete embedding rows from SQL.
 - Three occurrences of the same passage in three deduplicated sources now require three small reference rows but only one stored vector payload, compared with three inline vector values. Unique passages add reference/table overhead; actual disk, WAL, egress and latency savings depend on repetition and remain unmeasured. This is prospective deduplication, not compression or automatic historical compaction.
+
+### Query embedding reuse and semantic-only cost reduction
+
+- Optional `QUERY_EMBED_CACHE=1` enables a process-local, assistant/model/server-scoped exact
+  embedding cache on the runtime. Two-minute TTL, 512 entries, 4 MiB vector budget; no raw
+  queries, retrieval results, database writes, shared cache services or control-plane allocation.
+- Semantic-only search and chat skip lexical scoring, while hybrid/automatic modes preserve
+  ranking and fallback. Every hit still performs fresh publication-scoped retrieval, so deletion
+  and publication changes cannot be bypassed by cached vectors.
+- Default off for retention-sensitive installations; actual model-call and egress savings depend
+  on repetition and runtime configuration. No schema change.

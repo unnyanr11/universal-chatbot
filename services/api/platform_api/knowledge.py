@@ -425,21 +425,34 @@ def remove_document(document_id: str, scope=Depends(assistant_scope), db=Depends
 
 @router.get("/assistants/{assistant_id}/search")
 async def search(
-    q: str, method: str = "lexical", scope=Depends(assistant_scope), db=Depends(database)
+    request: Request,
+    q: str,
+    method: str = "lexical",
+    scope=Depends(assistant_scope),
+    db=Depends(database),
 ):
     if len(q) > 4000:
         raise HTTPException(422, "QUERY_TOO_LONG")
     if method not in {"lexical", "semantic", "hybrid", "auto"}:
         raise HTTPException(422, "UNKNOWN_RETRIEVAL_METHOD")
     use_hybrid = method == "hybrid" or (method == "auto" and bool(os.getenv("OLLAMA_EMBED_MODEL")))
-    passages = retrieve(db, scope[0].id, q, limit=20 if use_hybrid else 4)
+    passages = (
+        [] if method == "semantic" else retrieve(db, scope[0].id, q, limit=20 if use_hybrid else 4)
+    )
     used_method = "lexical"
     if method == "semantic" or use_hybrid:
         from .semantic import diverse_passages, semantic_retrieve
 
         used_method = "hybrid" if use_hybrid else method
         try:
-            passages = await semantic_retrieve(db, scope[0].id, q, used_method, passages)
+            passages = await semantic_retrieve(
+                db,
+                scope[0].id,
+                q,
+                used_method,
+                passages,
+                cache=request.app.state.query_embedding_cache,
+            )
         except HTTPException as exc:
             if method != "auto" or exc.detail not in {
                 "LOCAL_EMBEDDINGS_UNAVAILABLE",
@@ -785,14 +798,18 @@ async def chat(
     if direct:
         answer, evidence, selected_mode = direct
     else:
-        evidence = retrieve(
-            db,
-            scope[0].id,
-            retrieval_query,
-            preview=preview_mode,
-            limit=20
-            if body.retrieval in {"hybrid", "auto"} and os.getenv("OLLAMA_EMBED_MODEL")
-            else 4,
+        evidence = (
+            []
+            if body.retrieval == "semantic"
+            else retrieve(
+                db,
+                scope[0].id,
+                retrieval_query,
+                preview=preview_mode,
+                limit=20
+                if body.retrieval in {"hybrid", "auto"} and os.getenv("OLLAMA_EMBED_MODEL")
+                else 4,
+            )
         )
         if body.retrieval != "lexical":
             from .semantic import semantic_retrieve
@@ -806,6 +823,7 @@ async def chat(
                         "hybrid" if body.retrieval == "auto" else body.retrieval,
                         evidence,
                         preview=preview_mode,
+                        cache=request.app.state.query_embedding_cache,
                     )
                 except HTTPException as exc:
                     if body.retrieval != "auto" or exc.detail not in {

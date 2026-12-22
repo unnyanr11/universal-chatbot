@@ -68,8 +68,14 @@ def create_app(database_url=None, provider=None):
     app.state.engine = engine
     app.state.sessions = sessions
     from .answer_cache import AnswerCache
+    from .query_cache import QueryEmbeddingCache
 
     app.state.answer_cache = None if control_plane_only() else AnswerCache()
+    app.state.query_embedding_cache = (
+        QueryEmbeddingCache()
+        if not control_plane_only() and os.getenv("QUERY_EMBED_CACHE") == "1"
+        else None
+    )
     app.state.inference_gate = asyncio.Semaphore(1)
     app.state.provider = (
         None

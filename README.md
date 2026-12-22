@@ -199,3 +199,8 @@ For the advanced knowledge, optional OCR, Excel, evaluation and workflow-map inc
 **Incremental knowledge indexing:** identical file uploads and unchanged text edits still use the existing SHA-256 content check. The ingestion worker now locates exact reusable passages by assistant, embedding model and tokenizer version, and copies stored vectors and keyword postings directly inside the runtime database. Only new or changed passages call the embedding model or require new tokenization; source extraction and new independent citation records still occur. No new database table or migration is required.
 
 **Optional shared embedding storage:** schema 21 adds a customer-runtime payload table and nullable references from existing embedding records. After backing up and migrating the runtime, set `EMBEDDING_DEDUP=1` on its API and worker to store one vector per exact passage, embedding model and assistant while keeping independent citation records. Existing inline vectors are supported and not rewritten automatically. Rerun the optional HNSW index command to index both storage formats. Turning off the setting only changes future writes; existing shared data remains readable (keep SQL ranking enabled for minimal PostgreSQL transfer).
+
+**Optional query embedding cache:** set `QUERY_EMBED_CACHE=1` on a customer runtime and restart
+the API to reuse exact semantic query vectors for up to two minutes, with at most 512 entries
+and 4 MiB of packed vectors per process. Searches still check current source visibility; no
+search results or raw queries are cached. See [runtime configuration](docs/USER_OWNED_RUNTIME.md#repeated-semantic-queries).
