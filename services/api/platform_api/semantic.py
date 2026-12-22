@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from .database import Chunk, Document, Embedding
 from .inference import ProviderUnavailable, embed_texts
 from .retrieval_scope import visible_documents
+from .vector_index import hnsw_rank
 
 
 def diverse_passages(ranked, limit=4):
@@ -128,10 +129,14 @@ async def semantic_retrieve(db, assistant_id, query, method, lexical, *, preview
     except ProviderUnavailable:
         raise HTTPException(503, "LOCAL_EMBEDDINGS_UNAVAILABLE") from None
     statement = candidates(db, assistant_id, model, preview=preview)
-    if db.bind.dialect.name == "postgresql" and os.getenv("SEMANTIC_SQL_RANK") == "1":
-        best = postgres_rank(db, statement, vector)
-    else:
-        best = python_rank(db, statement, vector)
+    postgres = db.bind.dialect.name == "postgresql"
+    ann = postgres and os.getenv("SEMANTIC_HNSW") == "1"
+    best = hnsw_rank(db, assistant_id, model, vector, preview=preview) if ann else None
+    if best is None:
+        if postgres and (ann or os.getenv("SEMANTIC_SQL_RANK") == "1"):
+            best = postgres_rank(db, statement, vector)
+        else:
+            best = python_rank(db, statement, vector)
     records = (
         {
             row.chunk_id: row._asdict()
