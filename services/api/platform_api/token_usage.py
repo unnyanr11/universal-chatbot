@@ -211,20 +211,21 @@ def rates(
     }
     if body.revision == 0:
         statement = insert_row(db, assistant_id, slot, utc_day(), **values)
-        result = db.execute(
+        changed = db.scalar(
             statement.on_conflict_do_update(
                 index_elements=[row.assistant_id, row.slot], set_=values, where=row.revision == 0
-            )
+            ).returning(row.assistant_id)
         )
     else:
-        result = db.execute(
+        changed = db.scalar(
             update(row)
             .where(
                 row.assistant_id == assistant_id, row.slot == slot, row.revision == body.revision
             )
             .values(**values)
+            .returning(row.assistant_id)
         )
-    if result.rowcount != 1:
+    if changed is None:
         raise HTTPException(409, "USAGE_REVISION_CHANGED")
     from .management import audit
 
