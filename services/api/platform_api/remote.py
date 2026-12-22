@@ -44,7 +44,7 @@ class PinnedHTTPS(http.client.HTTPSConnection):
             raise
 
 
-def fetch(url, *, method="GET", body=None, headers=None):
+def fetch(url, *, method="GET", body=None, headers=None, allow_redirects=True, max_bytes=2_000_000):
     """No cookies, proxies or credential redirects. Resolve/validate/pin each target."""
     deadline = time.monotonic() + 15
     original_host = urlsplit(url).hostname
@@ -77,8 +77,8 @@ def fetch(url, *, method="GET", body=None, headers=None):
             )
             response = connection.getresponse()
             if response.status in {301, 302, 303, 307, 308}:
-                if method != "GET":
-                    raise RemoteError("Webhook redirects are not followed")
+                if method != "GET" or not allow_redirects:
+                    raise RemoteError("Remote redirects are not followed")
                 url = urljoin(url, response.getheader("Location", ""))
                 if urlsplit(url).hostname != original_host:
                     raise RemoteError("Cross-host redirects need a separately selected URL")
@@ -91,8 +91,8 @@ def fetch(url, *, method="GET", body=None, headers=None):
                 if not block:
                     break
                 data.extend(block)
-                if len(data) > 2_000_000:
-                    raise RemoteError("Remote response exceeds 2 MB")
+                if len(data) > max_bytes:
+                    raise RemoteError("Remote response exceeds byte budget")
             return response.status, response.getheader("Content-Type", ""), bytes(data), url
         except (OSError, http.client.HTTPException):
             raise RemoteError("Remote request failed; check URL, TLS and availability") from None

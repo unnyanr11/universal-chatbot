@@ -165,6 +165,11 @@ export function Workflows({ project }: { project: string }) {
   const assistants = useResource<{ items: { id: string; name: string }[] }>(
     root + "/assistants",
   );
+  const rest = useResource<{ items: { id: string; name: string }[] }>(
+    draft.nodes.some((node) => node.type === "rest_lookup")
+      ? root + "/rest-connections"
+      : "",
+  );
   const job = useTask();
   const { issues: problems, variables: pathVariables } = analyzeGraph(draft);
   const selectedWorkflow = data?.items.find((w) => w.id === selected);
@@ -594,6 +599,33 @@ export function Workflows({ project }: { project: string }) {
                               />
                             </div>
                           )}
+                          {node.type === "rest_lookup" && (
+                            <label>
+                              Approved REST connection
+                              <select
+                                value={String(
+                                  node.arguments?.connection_id ?? "",
+                                )}
+                                onChange={(e) =>
+                                  argument("connection_id", e.target.value)
+                                }
+                              >
+                                <option value="">Choose connection</option>
+                                {rest.data?.items.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <small>
+                                Configure approved connections in your runtime;
+                                see Tools. This step stops a dry run before any
+                                network call and is not available in public
+                                chat.
+                              </small>
+                              <ErrorNotice error={rest.error} />
+                            </label>
+                          )}
                           {node.type === "knowledge" && (
                             <>
                               <label>
@@ -736,7 +768,8 @@ export function Workflows({ project }: { project: string }) {
           <h2>Run and inspect</h2>
           <p className="muted">
             Runs use a saved version, not unsaved edits. Messages appear in the
-            run trace; previews never reserve slots.
+            run trace; previews never reserve slots. REST calls run only in live
+            Studio runs; a dry run stops before the lookup.
           </p>
           <label>
             Version

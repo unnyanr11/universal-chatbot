@@ -28,6 +28,7 @@ class Node(BaseModel):
         "validate",
         "branch",
         "knowledge",
+        "rest_lookup",
         "services",
         "slots",
         "propose_booking",
@@ -94,6 +95,8 @@ class Definition(BaseModel):
 
 def check_definition(body: Definition):
     """Validate new saves, without invalidating legacy stored versions."""
+    if sum(node.type == "rest_lookup" for node in body.nodes) > 1:
+        raise HTTPException(422, "Only one REST lookup is allowed per workflow")
     incoming: dict[int, list[set[str]]] = {0: [set()]}
     for index, node in enumerate(body.nodes):
         if index not in incoming:
@@ -101,11 +104,18 @@ def check_definition(body: Definition):
         available = set.intersection(*incoming[index])
         needed = {
             "knowledge": {"assistant_id", "query"},
+            "rest_lookup": {"connection_id"},
             "slots": {"service_id"},
             "propose_booking": {"slot_id"},
             "message": {"value"},
             "set_variable": {"value"},
         }.get(node.type, set())
+        if node.type == "rest_lookup" and (
+            set(node.arguments) != {"connection_id"}
+            or not isinstance(node.arguments.get("connection_id"), str)
+            or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", node.arguments["connection_id"])
+        ):
+            raise HTTPException(422, f"Step {index + 1} must select a fixed REST connection")
         if any(key not in node.arguments or node.arguments[key] == "" for key in needed):
             raise HTTPException(422, f"Step {index + 1} has missing settings")
         references = {
@@ -295,6 +305,14 @@ def drive(db, run, scope, session, revision, value=None, approve=False, initial=
                 if not assistant or assistant.project_id != scope[0].id:
                     raise ValueError("ASSISTANT_NOT_FOUND")
                 output = retrieve(db, assistant.id, str(arguments["query"]))
+            elif node.type == "rest_lookup":
+                from .rest_connections import connection_for, execute
+
+                if run.dry_run:
+                    raise ValueError("REST_LOOKUP_SKIPPED_DRY_RUN")
+                connection = connection_for(scope, db, arguments["connection_id"])
+                db.commit()
+                output = execute(connection)
             elif node.type == "propose_booking":
                 if run.dry_run:
                     output = {

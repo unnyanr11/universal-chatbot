@@ -194,3 +194,17 @@ Public workspaces now default to external runtimes. The shared application retai
 - The preview is intentionally not the public chat transport: no trigger matching,
   live publication, provider calls, response-length limits or external tools are simulated.
   Booking and knowledge/service lookup nodes require the existing saved dry run.
+
+### Customer-owned REST connectors (read-only)
+
+- Operator-approved project-scoped catalog with fixed HTTPS destinations and optional
+  environment-owned bearer credentials. No central storage, migration or polling.
+- Studio connection test and workflow lookup with scalar result projection and conditional
+  branching. Only explicit live Studio execution can make requests; dry runs stop, and
+  public workflow choices exclude external lookup graphs.
+- Reuses DNS-pinned public HTTPS transport, disables redirects, caps responses at 64 KiB,
+  limits concurrency to two per API process and releases the database connection before
+  network I/O. Owners should select non-sensitive fields, since live runs store variables
+  in customer-owned history.
+- First release intentionally does not support arbitrary URL entry, public-chat execution,
+  write requests, dynamic URL parameters or OAuth.

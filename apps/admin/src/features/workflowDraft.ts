@@ -38,6 +38,7 @@ export const labels: Record<string, string> = {
   validate: "Check a value",
   branch: "If / otherwise",
   knowledge: "Search knowledge",
+  rest_lookup: "Read external API",
   services: "List services",
   slots: "Find slots",
   propose_booking: "Prepare booking",
@@ -226,6 +227,8 @@ export function analyzeGraph(definition: Definition) {
   const incoming = new Map<number, Set<string>[]>([[0, [new Set<string>()]]]);
   const keys = new Set<string>();
   const variables: string[][] = [];
+  if (definition.nodes.filter((node) => node.type === "rest_lookup").length > 1)
+    issues.push("Only one REST lookup is allowed per workflow.");
   if (definition.nodes.length < 1 || definition.nodes.length > 30)
     issues.push("Use between 1 and 30 steps.");
   if (definition.nodes.at(-1)?.type !== "end")
@@ -308,6 +311,13 @@ export function analyzeGraph(definition: Definition) {
         issues.push(name + " needs a unique question variable.");
       keys.add(node.key ?? "input");
     }
+    if (
+      node.type === "rest_lookup" &&
+      (Object.keys(node.arguments ?? {}).length !== 1 ||
+        typeof node.arguments?.connection_id !== "string" ||
+        !/^[a-z][a-z0-9_-]{0,39}$/.test(node.arguments.connection_id))
+    )
+      issues.push(name + " must select a fixed REST connection.");
     const required =
       node.type === "knowledge"
         ? ["assistant_id", "query"]

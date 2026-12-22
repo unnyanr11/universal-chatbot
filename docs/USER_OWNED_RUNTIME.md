@@ -151,3 +151,40 @@ conditional path. Try different inputs to check each branch. The preview is brow
 executes live tools or writes a run record, and clears when the graph changes. The saved dry run
 and private chatbot preview remain necessary for runtime and publication validation. New templates
 do not create tickets or feedback ratings automatically.
+
+### Read-only REST connections
+
+Open **Tools → External REST connections** in your customer-owned Studio and identify
+the project ID. The runtime operator adds a catalog of approved endpoints to the
+customer's environment, not to the central platform. Example (replace the project ID,
+URL, field and placeholder token):
+
+```dotenv
+REST_CONNECTIONS='[{"id":"status","project_id":"YOUR_PROJECT_ID","name":"Service status","url":"https://api.example.com/status","field":"available","token_env":"REST_TOKEN_1"}]'
+REST_TOKEN_1=YOUR_PRIVATE_TOKEN
+```
+
+For Compose, recreate the API container after changing these environment values.
+The default Compose file forwards REST_TOKEN_1 through REST_TOKEN_5 to the API only.
+For a native deployment, any REST_TOKEN_* name meeting the catalog validation is allowed.
+Omit token_env for an unauthenticated endpoint. Use a read-only scoped token and a
+non-sensitive response field. Do not put credentials in URLs or commit your environment file.
+
+Refresh the catalog in Tools, select the approved connection and test it explicitly.
+In Workflows add a **Read external API** node, choose the connection and name its result
+variable. Use a condition to compare that variable with an expected value. The lookup
+runs during an explicit live Studio workflow run; the test also performs a real GET.
+Dry runs stop before the lookup, and workflows containing it cannot execute in public chat.
+
+The catalog supports at most 20 entries, with up to one lookup per workflow. Only fixed
+public HTTPS GET URLs without dynamic parameters, redirects, query strings or embedded
+credentials are supported. Responses are limited to 64 KiB, and only a selected top-level
+string (up to 1,000 characters), safe integer or boolean is returned. The selected value
+may be saved in customer-owned workflow run history, so do not select private data.
+Requests are DNS-pinned, blocked from private destinations, and limited to two concurrent
+requests per API process. The external provider can charge for real requests.
+
+No central database schema changes, background requests, cloud proxy or central
+credential storage are required. Operator approval is required for every connection;
+OAuth, public-chat actions, arbitrary user-supplied URLs and write operations are not
+supported in this release.

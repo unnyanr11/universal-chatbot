@@ -221,3 +221,8 @@ The checks are read-only and use existing customer-runtime endpoints on demand.
 **Browser-only workflow preview:** use the consent, support triage and feedback starter
 templates or a custom conversation graph, then preview conditional paths before saving.
 No model requests, database writes or live actions are required for the local preview.
+
+**Customer-owned REST connections:** runtime operators can approve fixed HTTPS GET
+endpoints; Studio users can test a selected connection and use its single scalar value
+in a workflow branch. See [REST setup](docs/USER_OWNED_RUNTIME.md#read-only-rest-connections).
+Public chat and dry runs never contact these services.

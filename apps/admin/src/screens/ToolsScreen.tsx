@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type StudioState } from "../useStudio";
 import { client } from "../model";
+import { RestConnections } from "../features/RestConnections";
 export function ToolsScreen({ studio }: { studio: StudioState }) {
   const { tools, action, busy, api } = studio;
   const [name, setName] = useState("list_services"),
@@ -9,6 +10,7 @@ export function ToolsScreen({ studio }: { studio: StudioState }) {
     [result, setResult] = useState<unknown>();
   return (
     <>
+      <RestConnections key={studio.project} project={studio.project} />
       <section className="panel">
         <h2>Connected capabilities</h2>
         <p className="muted">
