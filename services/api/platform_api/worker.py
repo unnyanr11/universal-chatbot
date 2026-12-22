@@ -29,6 +29,7 @@ from .database import (
     connect,
     environment_database_url,
 )
+from .incremental import copy_embeddings, copy_lexical, reusable_chunks
 from .inference import ProviderUnavailable, embed_texts
 from .runtime_policy import (
     control_plane_only,
@@ -157,46 +158,33 @@ def run_once(sessions, *, maintenance=True):
             [],
             "Extraction failed or exceeded limits; check the file format or OCR availability.",
         )
-    embeddings, embedding_warning = [], ""
+    generated, cached, embedding_warning = {}, {}, ""
     model = os.getenv("OLLAMA_EMBED_MODEL", "")
     if model and chunks and not failure and len(chunks) <= 64:
         try:
-            # Reuse exact chunks from ready sources within the same assistant and model.
             texts = list(dict.fromkeys(chunk["text"] for chunk in chunks))
             with sessions() as db:
-                cached = {
-                    text: json.loads(vector)
-                    for text, vector in db.execute(
-                        select(Chunk.text, Embedding.vector)
-                        .join(Embedding, Embedding.chunk_id == Chunk.id)
-                        .join(Document, Document.id == Chunk.document_id)
-                        .where(
-                            Document.assistant_id == assistant_id,
-                            Document.status == "ready",
-                            Embedding.model == model,
-                            Chunk.text.in_(texts),
-                        )
-                        .limit(512)
-                    )
-                }
+                cached = reusable_chunks(db, assistant_id, texts, model=model)
             missing = [text for text in texts if text not in cached]
             for offset in range(0, len(missing), 16):
                 with sessions.begin() as lease_db:
-                    lease_db.execute(
+                    renewed = lease_db.scalar(
                         update(Job)
                         .where(Job.document_id == claimed, Job.lease_token == token)
                         .values(lease_until=int(time.time()) + 90)
+                        .returning(Job.id)
                     )
+                    if renewed is None:
+                        return True
                 batch = missing[offset : offset + 16]
                 vectors = asyncio.run(
                     embed_texts(
                         os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"), model, batch
                     )
                 )
-                cached.update(zip(batch, vectors, strict=True))
-            embeddings = [cached[chunk["text"]] for chunk in chunks]
+                generated.update(zip(batch, vectors, strict=True))
         except ProviderUnavailable:
-            embeddings = []
+            generated, cached = {}, {}
             embedding_warning = "Lexical index ready; local semantic indexing failed."
     if model and len(chunks) > 64:
         embedding_warning = (
@@ -217,19 +205,34 @@ def run_once(sessions, *, maintenance=True):
             from .website_sync import finish_revision
 
             finish_revision(db, document)
-            from .lexical import index_chunks
-
             records = [
                 Chunk(document_id=claimed, ordinal=i, **chunk) for i, chunk in enumerate(chunks)
             ]
             db.add_all(records)
             db.flush()
-            index_chunks(db, records)
-            if embeddings:
-                db.add_all(
-                    Embedding(chunk_id=record.id, model=model, vector=json.dumps(vector))
-                    for record, vector in zip(records, embeddings, strict=True)
-                )
+            copy_lexical(db, assistant_id, records)
+            if generated or cached:
+                copied = copy_embeddings(db, assistant_id, model, records, cached)
+                expected = sum(record.text in cached for record in records)
+                if copied != expected:
+                    # A reusable source was deleted after lookup. Do not claim
+                    # a complete semantic index or hold a DB lock during inference.
+                    db.execute(
+                        delete(Embedding).where(
+                            Embedding.chunk_id.in_([record.id for record in records])
+                        )
+                    )
+                    document.error = "Lexical index ready; reusable semantic source changed."
+                else:
+                    db.add_all(
+                        Embedding(
+                            chunk_id=record.id,
+                            model=model,
+                            vector=json.dumps(generated[record.text]),
+                        )
+                        for record in records
+                        if record.text in generated
+                    )
     return True
 
 
