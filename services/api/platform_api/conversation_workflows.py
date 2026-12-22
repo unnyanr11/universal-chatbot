@@ -1,11 +1,14 @@
-"""Exact-phrase public conversation workflows, with bounded read-only execution."""
+"""Public conversation workflows with bounded, local intent routing."""
 
 import json
 import time
+from collections import OrderedDict
+from threading import Lock
+from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import delete, select, update
+from sqlalchemy import JSON, cast, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .database import (
@@ -18,14 +21,18 @@ from .database import (
     Workflow,
     WorkflowVersion,
 )
+from .intent_matching import match_trigger, normalized
 
 MAX_RESPONSE = 12_000
 TTL = 1800
 PUBLIC_NODES = {"collect", "validate", "branch", "message", "set_variable", "end"}
 
 
-def normalized(text: str) -> str:
-    return " ".join(text.casefold().split())
+# Cache only immutable, published routing rules. A fresh publication number
+# is read from the database every time; no visitor or conversation data is cached.
+_route_cache = OrderedDict()
+_cache_lock = Lock()
+CACHE_LIMIT = 256
 
 
 class Trigger(BaseModel):
@@ -33,11 +40,18 @@ class Trigger(BaseModel):
     phrase: str = Field(min_length=1, max_length=120)
     workflow_id: str = Field(min_length=1, max_length=100)
     version: int = Field(ge=1)
+    matching: Literal["exact", "intent"] = "exact"
+    aliases: list[str] = Field(default_factory=list, max_length=8)
+
+    @field_validator("aliases")
+    @classmethod
+    def valid_aliases(cls, values):
+        return [cls.valid_phrase(value.strip()) for value in values if value.strip()]
 
     @field_validator("phrase")
     @classmethod
     def valid_phrase(cls, value):
-        if not normalized(value) or normalized(value) == "/cancel":
+        if not normalized(value) or normalized(value) == "/cancel" or len(value) > 120:
             raise ValueError("Choose a nonempty phrase other than /cancel")
         return value
 
@@ -58,10 +72,11 @@ def validate_triggers(db, project_id, triggers):
 
     phrases = set()
     for trigger in triggers:
-        phrase = normalized(trigger.phrase)
-        if phrase in phrases:
-            raise HTTPException(422, "DUPLICATE_WORKFLOW_TRIGGER")
-        phrases.add(phrase)
+        for text in [trigger.phrase, *trigger.aliases]:
+            phrase = normalized(text)
+            if phrase in phrases:
+                raise HTTPException(422, "DUPLICATE_WORKFLOW_TRIGGER")
+            phrases.add(phrase)
         row = version_for(db, project_id, trigger.workflow_id, trigger.version)
         if not row:
             raise HTTPException(422, "WORKFLOW_VERSION_NOT_FOUND")
@@ -83,30 +98,57 @@ def version_for(db, project_id, workflow_id, number):
     )
 
 
+def json_path(db, column, *keys):
+    """Project only the needed JSON field; never transfer the knowledge manifest."""
+    if db.bind.dialect.name == "postgresql":
+        expression = cast(column, JSON)
+        for key in keys:
+            expression = expression[key]
+        return expression
+    return func.json_extract(column, "$." + ".".join(keys))
+
+
 def config_for(db, assistant_id, preview, *, lock=False):
-    settings = db.get(
-        AssistantSettings,
-        assistant_id,
-        with_for_update={"read": True} if lock else None,
-        populate_existing=lock,
-    )
-    if not settings:
-        return 0, []
     if preview:
-        return settings.revision, json.loads(settings.configuration).get("workflow_triggers", [])
-    if not settings.published_version:
+        statement = select(
+            AssistantSettings.revision,
+            json_path(db, AssistantSettings.configuration, "workflow_triggers"),
+        ).where(AssistantSettings.assistant_id == assistant_id)
+        if lock:
+            statement = statement.with_for_update(read=True)
+        row = db.execute(statement).one_or_none()
+        if not row:
+            return 0, []
+        raw = row[1]
+        return row[0], json.loads(raw) if isinstance(raw, str) else raw or []
+    statement = select(AssistantSettings.published_version).where(
+        AssistantSettings.assistant_id == assistant_id
+    )
+    if lock:
+        statement = statement.with_for_update(read=True)
+    publication = db.scalar(statement)
+    if not publication:
         return 0, []
-    version = db.scalar(
-        select(AssistantVersion).where(
+    key = (db.bind, assistant_id, publication)
+    with _cache_lock:
+        if key in _route_cache:
+            _route_cache.move_to_end(key)
+            return publication, _route_cache[key]
+    raw = db.scalar(
+        select(
+            json_path(db, AssistantVersion.configuration, "configuration", "workflow_triggers")
+        ).where(
             AssistantVersion.assistant_id == assistant_id,
-            AssistantVersion.number == settings.published_version,
+            AssistantVersion.number == publication,
         )
     )
-    return settings.published_version, (
-        json.loads(version.configuration)["configuration"].get("workflow_triggers", [])
-        if version
-        else []
-    )
+    triggers = json.loads(raw) if isinstance(raw, str) else raw or []
+    with _cache_lock:
+        _route_cache[key] = triggers
+        _route_cache.move_to_end(key)
+        if len(_route_cache) > CACHE_LIMIT:
+            _route_cache.popitem(last=False)
+    return publication, triggers
 
 
 def persist_reply(db, conversation_id, text, answer):
@@ -209,14 +251,14 @@ def evaluate(definition, cursor, variables, text=None):
     raise ValueError("Step budget exceeded")
 
 
-def route(db, scope, conversation_id, text, *, preview=False):
+def route(db, scope, conversation_id, text, *, preview=False, new=False):
     """Return None for ordinary chat; for a match, atomically save state and transcript."""
     assistant = scope[0]
     command = normalized(text)
-    state = db.get(ConversationWorkflow, conversation_id)
+    state = None if new else db.get(ConversationWorkflow, conversation_id)
     # Read the immutable published manifest, never the unpublished draft for visitors.
     publication, triggers = config_for(db, assistant.id, preview)
-    match = next((t for t in triggers if normalized(t["phrase"]) == command), None)
+    match = match_trigger(triggers, text)
     if not state and not match:
         return None
 
@@ -226,7 +268,7 @@ def route(db, scope, conversation_id, text, *, preview=False):
         raise HTTPException(404, "CONVERSATION_NOT_FOUND")
     state = db.get(ConversationWorkflow, conversation_id, populate_existing=True)
     publication, triggers = config_for(db, assistant.id, preview, lock=True)
-    match = next((t for t in triggers if normalized(t["phrase"]) == command), None)
+    match = match_trigger(triggers, text)
     handoff = db.scalar(
         select(SupportTicket.id).where(
             SupportTicket.conversation_id == conversation_id,

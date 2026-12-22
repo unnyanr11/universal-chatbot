@@ -1,5 +1,6 @@
 """Small tenant-filtered vector index in the relational DB; no new database dependency."""
 
+import heapq
 import json
 import math
 import os
@@ -37,7 +38,7 @@ async def semantic_retrieve(db, assistant_id, query, method, lexical, *, preview
     rows = db.execute(
         visible_documents(
             db,
-            select(Embedding, Chunk, Document)
+            select(Embedding.chunk_id, Embedding.vector)
             .join(Chunk, Embedding.chunk_id == Chunk.id)
             .join(Document, Chunk.document_id == Document.id)
             .where(Embedding.model == model),
@@ -49,30 +50,49 @@ async def semantic_retrieve(db, assistant_id, query, method, lexical, *, preview
     ).all()
     if not rows:
         raise HTTPException(409, "SEMANTIC_INDEX_NOT_READY")
-    scored = []
+    # The vector scan needs neither the source file BLOB nor passage text.
+    # Fetch only vectors; hydrate the best candidates after ranking.
     norm = math.sqrt(sum(x * x for x in vector))
-    for embedding, chunk, doc in rows:
-        other = json.loads(embedding.vector)
-        if len(other) != len(vector):
-            continue
-        denominator = norm * math.sqrt(sum(x * x for x in other))
-        cosine = (
-            sum(a * b for a, b in zip(vector, other, strict=True)) / denominator
-            if denominator
-            else 0
-        )
-        if cosine > 0:
-            scored.append(
-                {
-                    "chunk_id": chunk.id,
-                    "document_id": doc.id,
-                    "title": doc.title,
-                    "page": chunk.page,
-                    "text": chunk.text,
-                    "score": cosine,
-                }
+
+    def scores():
+        for chunk_id, encoded in rows:
+            other = json.loads(encoded)
+            if len(other) != len(vector):
+                continue
+            denominator = norm * math.sqrt(sum(x * x for x in other))
+            cosine = (
+                sum(a * b for a, b in zip(vector, other, strict=True)) / denominator
+                if denominator
+                else 0
             )
-    scored.sort(key=lambda p: p["score"], reverse=True)
+            if cosine > 0:
+                yield {"chunk_id": chunk_id, "score": cosine}
+
+    best = heapq.nlargest(20, scores(), key=lambda p: p["score"])
+    records = (
+        {
+            row.chunk_id: row._asdict()
+            for row in db.execute(
+                visible_documents(
+                    db,
+                    select(
+                        Chunk.id.label("chunk_id"),
+                        Chunk.document_id,
+                        Document.title,
+                        Chunk.page,
+                        Chunk.text,
+                    )
+                    .join(Document)
+                    .where(Chunk.id.in_([p["chunk_id"] for p in best])),
+                    assistant_id,
+                    preview=preview,
+                )
+            )
+        }
+        if best
+        else {}
+    )
+    scored = [{**p, **records[p["chunk_id"]]} for p in best if p["chunk_id"] in records]
     if method == "semantic":
         return diverse_passages(scored[:20])
     # Reciprocal rank fusion uses ranks rather than mixing incompatible score scales.

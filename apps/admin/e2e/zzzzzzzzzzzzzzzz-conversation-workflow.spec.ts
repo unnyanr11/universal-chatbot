@@ -72,6 +72,17 @@ test("configure a phrase and execute a published workflow inside the guest widge
   await page.getByRole("button", { name: "Add conversation trigger" }).click();
   await page.getByLabel("Starting phrase 1").fill("Give feedback");
   await page
+    .getByRole("combobox", { name: "Matching mode 1" })
+    .selectOption("intent");
+  await page.getByLabel(/Alternative phrases 1/).fill("share my feedback");
+  await page
+    .getByLabel("Test a visitor message")
+    .fill("I would like to share my feedback");
+  await page.getByRole("button", { name: "Test matching" }).click();
+  await expect(
+    page.getByText("Matches: Give feedback (version 1)"),
+  ).toBeVisible();
+  await page
     .getByRole("combobox", { name: "Workflow version 1" })
     .selectOption(workflow + ":1");
   await page.getByLabel(/Website domains allowed/).fill("127.0.0.1:8000");
@@ -96,7 +107,9 @@ test("configure a phrase and execute a published workflow inside the guest widge
   await expect(
     frame.getByRole("heading", { name: "Flow acceptance" }),
   ).toBeVisible();
-  await frame.getByLabel("Your question").fill("GIVE FEEDBACK");
+  await frame
+    .getByLabel("Your question")
+    .fill("I would like to share my feedback");
   await frame.getByRole("button", { name: "Send message" }).click();
   await expect(frame.getByRole("log")).toContainText("Are you satisfied?");
   await frame.getByLabel("Your question").fill("yes");

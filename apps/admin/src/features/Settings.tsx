@@ -71,14 +71,18 @@ export function Settings({
       <p role="status">Loading assistant settings…</p>
     );
   const dirty = JSON.stringify(draft) !== JSON.stringify(data.configuration);
-  const phrases = (draft.workflow_triggers ?? []).map((t) =>
-    t.phrase.trim().toLowerCase().replace(/\s+/g, " "),
-  );
+  const phrases = (draft.workflow_triggers ?? [])
+    .flatMap((t) => [t.phrase, ...(t.aliases ?? []).filter((a) => a.trim())])
+    .map((phrase) =>
+      phrase.trim().normalize("NFKC").toLowerCase().replace(/\s+/g, " "),
+    );
   const triggerProblem = phrases.some((p) => !p || p === "/cancel")
     ? "Enter a starting phrase for each workflow (other than /cancel)."
-    : new Set(phrases).size !== phrases.length
-      ? "Starting phrases must be unique."
-      : "";
+    : phrases.some((p) => p.length > 120)
+      ? "Use at most 120 characters per phrase."
+      : new Set(phrases).size !== phrases.length
+        ? "Starting phrases must be unique."
+        : "";
   return (
     <section className="panel">
       <h2>Assistant configuration</h2>

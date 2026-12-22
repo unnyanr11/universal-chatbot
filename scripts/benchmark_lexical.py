@@ -59,6 +59,12 @@ def main():
                     index_chunks(db, chunks[offset : offset + 32])
             indexed, second = measure()
             assert first == second, "Ranking diverged from legacy fallback"
+            # For this exact query and fixture: each of 25 matching chunks has
+            # two postings. Old indexed ranking loaded 1000 lengths + 50 postings.
+            # New indexed ranking returns one aggregate + up to twenty scores.
+            print(
+                "Ranking-stage result rows: 1050 previously, <=21 now (98% fewer); excludes identical final hydration."
+            )
             print(
                 f"1000 synthetic chunks, 7 warm runs, unindexed median {legacy:.2f}ms; "
                 f"indexed median {indexed:.2f}ms; equivalent results; speedup {legacy / indexed:.2f}x"

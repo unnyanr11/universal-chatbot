@@ -7,12 +7,15 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import cast, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 
 from . import booking
 from .context import database, identity, project_scope, require_writer
+from .conversation_workflows import PUBLIC_NODES, Trigger, json_path
 from .database import Assistant, AuditEvent, Operation, Workflow, WorkflowRun, WorkflowVersion
+from .intent_matching import match_trigger
 from .knowledge import retrieve
 
 router = APIRouter(prefix="/v1/projects/{project_id}")
@@ -385,6 +388,52 @@ def workflows(scope=Depends(project_scope), db=Depends(database)):
                 {"number": version.number, "definition": json.loads(version.definition)}
             )
     return {"items": list(items.values())}
+
+
+@router.get("/workflow-choices")
+def workflow_choices(scope=Depends(project_scope), db=Depends(database)):
+    """Small picker response: names and version ids, never graph content."""
+    require_writer(scope)
+    if db.bind.dialect.name == "postgresql":
+        nodes = func.jsonb_array_elements(
+            cast(WorkflowVersion.definition, JSONB)["nodes"]
+        ).table_valued("value")
+        node_type = cast(nodes.c.value, JSONB)["type"].astext
+    else:
+        nodes = func.json_each(WorkflowVersion.definition, "$.nodes").table_valued("value")
+        node_type = func.json_extract(nodes.c.value, "$.type")
+    unsupported = (
+        select(1)
+        .select_from(nodes)
+        .where(node_type.not_in(PUBLIC_NODES))
+        .correlate(WorkflowVersion)
+        .exists()
+    )
+    rows = db.execute(
+        select(
+            WorkflowVersion.workflow_id.label("id"),
+            WorkflowVersion.number,
+            json_path(db, WorkflowVersion.definition, "name").label("name"),
+        )
+        .join(Workflow)
+        .where(Workflow.project_id == scope[0].id, ~unsupported)
+        .order_by(Workflow.created_at.desc(), Workflow.id, WorkflowVersion.number.desc())
+        .limit(501)
+    ).all()
+    return {"items": [row._asdict() for row in rows[:500]], "truncated": len(rows) > 500}
+
+
+class MatchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=4000)
+    triggers: list[Trigger] = Field(max_length=10)
+
+
+@router.post("/workflow-trigger-test")
+def test_match(body: MatchInput, scope=Depends(project_scope)):
+    require_writer(scope)
+    matched = match_trigger([trigger.model_dump() for trigger in body.triggers], body.text)
+    return {"matched": matched}
 
 
 @router.post("/workflows", status_code=201)

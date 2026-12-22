@@ -104,18 +104,18 @@ class IntegrationInput(Input):
 
 
 def published(db, assistant_id):
-    settings = db.get(AssistantSettings, assistant_id)
-    version = (
-        db.scalar(
-            select(AssistantVersion).where(
-                AssistantVersion.assistant_id == assistant_id,
-                AssistantVersion.number == settings.published_version,
-            )
+    from .conversation_workflows import json_path
+
+    value = db.scalar(
+        select(json_path(db, AssistantVersion.configuration, "configuration"))
+        .join(
+            AssistantSettings,
+            (AssistantSettings.assistant_id == AssistantVersion.assistant_id)
+            & (AssistantSettings.published_version == AssistantVersion.number),
         )
-        if settings and settings.published_version
-        else None
+        .where(AssistantVersion.assistant_id == assistant_id)
     )
-    return json.loads(version.configuration)["configuration"] if version else None
+    return json.loads(value) if isinstance(value, str) else value
 
 
 def integration_record(db, assistant_id):

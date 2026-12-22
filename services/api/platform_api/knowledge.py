@@ -12,7 +12,7 @@ from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, delete, func, select, update
+from sqlalchemy import Float, Numeric, and_, cast, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .context import assistant_scope, database, identity, require_writer, widget_active
@@ -59,6 +59,8 @@ def retrieve(db, assistant_id, query, *, preview=False, limit=4):
             select(
                 Chunk.id.label("chunk_id"),
                 ChunkLexical.length,
+                Chunk.document_id.label("source_id"),
+                Chunk.ordinal.label("ordinal"),
             )
             .join(Document, Document.id == Chunk.document_id)
             .outerjoin(
@@ -73,8 +75,93 @@ def retrieve(db, assistant_id, query, *, preview=False, limit=4):
         )
         .order_by(Chunk.document_id, Chunk.ordinal, Chunk.id)
         .limit(5000)
-        .subquery()
+        .cte("bounded_corpus")
     )
+    stats = db.execute(
+        select(
+            func.count().label("total"),
+            func.count(corpus.c.length).label("indexed"),
+            func.avg(corpus.c.length).label("average"),
+        ).select_from(corpus)
+    ).one()
+    if not stats.total:
+        return []
+    if stats.indexed == stats.total:
+        # Rank in the customer's SQL engine; only competitive IDs and scores
+        # cross the database connection, rather than every length and posting.
+        ranked = indexed_rank(db, corpus, terms, stats, limit)
+    else:
+        # Legacy chunks stay searchable while the backfill completes.
+        ranked = legacy_rank(db, corpus, terms, limit)
+    if not ranked:
+        return []
+    hydrated = {
+        row.chunk_id: {
+            "document_id": row.document_id,
+            "title": row.title,
+            "page": row.page,
+            "text": row.text,
+        }
+        for row in db.execute(
+            visible_documents(
+                db,
+                select(
+                    Chunk.id.label("chunk_id"),
+                    Chunk.document_id,
+                    Document.title,
+                    Chunk.page,
+                    Chunk.text,
+                )
+                .join(Document, Document.id == Chunk.document_id)
+                .where(
+                    Chunk.id.in_([item["chunk_id"] for item in ranked]),
+                ),
+                assistant_id,
+                preview=preview,
+            )
+        )
+    }
+    ranked = [
+        {**item, **hydrated[item["chunk_id"]]} for item in ranked if item["chunk_id"] in hydrated
+    ]
+    if limit > 4:
+        return ranked[:limit]
+    from .semantic import diverse_passages
+
+    return diverse_passages(ranked, limit)
+
+
+def indexed_rank(db, corpus, terms, stats, limit):
+    hits = (
+        select(
+            ChunkTerm.chunk_id.label("chunk_id"),
+            ChunkTerm.term,
+            ChunkTerm.frequency,
+            corpus.c.length,
+            corpus.c.source_id,
+            corpus.c.ordinal,
+            func.count().over(partition_by=ChunkTerm.term).label("df"),
+        )
+        .join(corpus, corpus.c.chunk_id == ChunkTerm.chunk_id)
+        .where(ChunkTerm.term.in_(terms))
+        .cte("matching_postings")
+    )
+    average = max(1.0, float(stats.average or 0))
+    normalization = 1.2 * (0.25 + 0.75 * cast(hits.c.length, Float) / average)
+    logarithm = func.ln if db.bind.dialect.name == "postgresql" else func.bm25_ln
+    idf = logarithm(1.0 + (stats.total - hits.c.df + 0.5) / (hits.c.df + 0.5))
+    contribution = idf * hits.c.frequency * 2.2 / (hits.c.frequency + normalization)
+    score = func.round(cast(func.sum(contribution), Numeric), 4).label("score")
+    statement = (
+        select(hits.c.chunk_id, score)
+        .group_by(hits.c.chunk_id, hits.c.source_id, hits.c.ordinal)
+        .order_by(score.desc(), hits.c.source_id, hits.c.ordinal, hits.c.chunk_id)
+        .limit(max(limit, 20))
+    )
+    return [{"chunk_id": row.chunk_id, "score": float(row.score)} for row in db.execute(statement)]
+
+
+def legacy_rank(db, corpus, terms, limit):
     rows = db.execute(select(corpus)).all()
     lengths = {row.chunk_id: row.length for row in rows}
     counts = {}
@@ -116,38 +203,7 @@ def retrieve(db, assistant_id, query, *, preview=False, limit=4):
             )
             yield {"chunk_id": row.chunk_id, "score": round(score, 4)}
 
-    ranked = heapq.nlargest(max(limit, 20), scores(), key=lambda item: item["score"])
-    hydrated = {
-        row.chunk_id: {
-            "document_id": row.document_id,
-            "title": row.title,
-            "page": row.page,
-            "text": row.text,
-        }
-        for row in db.execute(
-            select(
-                Chunk.id.label("chunk_id"),
-                Chunk.document_id,
-                Document.title,
-                Chunk.page,
-                Chunk.text,
-            )
-            .join(Document, Document.id == Chunk.document_id)
-            .where(
-                Chunk.id.in_([item["chunk_id"] for item in ranked]),
-                Document.assistant_id == assistant_id,
-                Document.status == "ready",
-            )
-        )
-    }
-    ranked = [
-        {**item, **hydrated[item["chunk_id"]]} for item in ranked if item["chunk_id"] in hydrated
-    ]
-    if limit > 4:
-        return ranked[:limit]
-    from .semantic import diverse_passages
-
-    return diverse_passages(ranked, limit)
+    return heapq.nlargest(max(limit, 20), scores(), key=lambda item: item["score"])
 
 
 def citations(db, ids, assistant_id):
@@ -628,7 +684,12 @@ async def chat(
     from .conversation_workflows import route
 
     workflow_reply = route(
-        db, scope, conversation_id, body.text, preview=bool(widget and widget.preview)
+        db,
+        scope,
+        conversation_id,
+        body.text,
+        preview=bool(widget and widget.preview),
+        new=not body.conversation_id,
     )
     if workflow_reply is not None:
         return workflow_reply

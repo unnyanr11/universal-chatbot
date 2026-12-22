@@ -1,27 +1,15 @@
-import { useResource } from "./shared";
+import { useState } from "react";
+import { client } from "../model";
+import { useResource, useTask } from "./shared";
 
 export type WorkflowTrigger = {
   phrase: string;
   workflow_id: string;
   version: number;
+  matching?: "exact" | "intent";
+  aliases?: string[];
 };
-type Workflow = {
-  id: string;
-  name: string;
-  versions: {
-    number: number;
-    definition: { name: string; nodes: { type: string }[] };
-  }[];
-};
-const chatTypes = new Set([
-  "collect",
-  "validate",
-  "branch",
-  "message",
-  "set_variable",
-  "end",
-]);
-
+type Choice = { id: string; name: string; number: number };
 export function WorkflowTriggers({
   project,
   values,
@@ -31,20 +19,13 @@ export function WorkflowTriggers({
   values: WorkflowTrigger[];
   onChange: (values: WorkflowTrigger[]) => void;
 }) {
-  const { data, error } = useResource<{ items: Workflow[] }>(
-    `/v1/projects/${project}/workflows`,
+  const { data, error } = useResource<{ items: Choice[]; truncated: boolean }>(
+    `/v1/projects/${project}/workflow-choices`,
   );
-  const choices = (data?.items ?? []).flatMap((workflow) =>
-    workflow.versions
-      .filter((version) =>
-        version.definition.nodes.every((node) => chatTypes.has(node.type)),
-      )
-      .map((version) => ({
-        id: workflow.id,
-        number: version.number,
-        name: version.definition.name,
-      })),
-  );
+  const choices = data?.items ?? [];
+  const [sample, setSample] = useState("");
+  const [testResult, setTestResult] = useState("");
+  const job = useTask();
   const key = (id: string, version: number) => id + ":" + version;
   function update(index: number, patch: Partial<WorkflowTrigger>) {
     onChange(values.map((v, i) => (i === index ? { ...v, ...patch } : v)));
@@ -53,9 +34,10 @@ export function WorkflowTriggers({
     <section className="workflow-triggers">
       <h3>Conversation workflows</h3>
       <p className="muted">
-        Start a saved workflow when a visitor sends an exact phrase. Matching
-        ignores capitalization and extra spaces. Save and publish to activate
-        it; visitors can type /cancel to return to normal chat.
+        Start a saved workflow using exact phrases or flexible request matching.
+        Add alternative phrases visitors might use. Uncertain or ambiguous
+        requests continue to normal chat; no AI call is needed. Save and publish
+        to activate.
       </p>
       {error && (
         <p role="alert" className="error">
@@ -110,6 +92,37 @@ export function WorkflowTriggers({
               ))}
             </select>
           </label>
+          <label>
+            Matching mode {index + 1}
+            <select
+              value={value.matching ?? "exact"}
+              onChange={(e) =>
+                update(index, {
+                  matching: e.target.value === "intent" ? "intent" : "exact",
+                })
+              }
+            >
+              <option value="exact">Exact phrase</option>
+              <option value="intent">Flexible request</option>
+            </select>
+          </label>
+          <label className="workflow-aliases">
+            Alternative phrases {index + 1} (one per line)
+            <textarea
+              value={(value.aliases ?? []).join("\n")}
+              placeholder={"I need assistance\nHelp with my order"}
+              rows={3}
+              onChange={(e) =>
+                update(index, {
+                  aliases: e.target.value.split("\n").slice(0, 8),
+                })
+              }
+            />
+            <small>
+              Up to 8 examples. Flexible matching also recognizes polite request
+              wording.
+            </small>
+          </label>
           <button
             aria-label={`Remove trigger ${index + 1}`}
             onClick={() => onChange(values.filter((_, i) => i !== index))}
@@ -131,10 +144,66 @@ export function WorkflowTriggers({
       >
         Add conversation trigger
       </button>
+      {data?.truncated && (
+        <p className="fine">
+          Showing the most recent 500 compatible workflow versions.
+        </p>
+      )}
       <p className="fine">
         {values.length} / 10 triggers. Suggested questions can use these phrases
         as clickable shortcuts.
       </p>
+      {values.length > 0 && (
+        <div className="workflow-trigger-test">
+          <label>
+            Test a visitor message
+            <input
+              value={sample}
+              maxLength={4000}
+              onChange={(e) => {
+                setSample(e.target.value);
+                setTestResult("");
+              }}
+              placeholder="e.g. Could you please get support?"
+            />
+          </label>
+          <button
+            disabled={
+              job.busy || !sample.trim() || values.some((v) => !v.phrase.trim())
+            }
+            onClick={() =>
+              job.task(async () => {
+                setTestResult("");
+                const result = await client.request<{
+                  matched: WorkflowTrigger | null;
+                }>(`/v1/projects/${project}/workflow-trigger-test`, {
+                  method: "POST",
+                  body: JSON.stringify({
+                    text: sample,
+                    triggers: values.map((v) => ({
+                      ...v,
+                      aliases: (v.aliases ?? []).filter((a) => a.trim()),
+                    })),
+                  }),
+                });
+                setTestResult(
+                  result.matched
+                    ? `Matches: ${result.matched.phrase} (version ${result.matched.version})`
+                    : "No unique match. Normal chat will handle this message.",
+                );
+              })
+            }
+          >
+            Test matching
+          </button>
+          {testResult && <p role="status">{testResult}</p>}
+          {job.error && (
+            <p role="alert" className="error">
+              {job.error}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }

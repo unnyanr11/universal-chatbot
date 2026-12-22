@@ -1,5 +1,6 @@
 """Small relational schema shared by native SQLite and Compose PostgreSQL."""
 
+import math
 import os
 import time
 from uuid import uuid4
@@ -110,6 +111,7 @@ def connect(url):
         @event.listens_for(engine, "connect")
         def enable_foreign_keys(connection, _):
             connection.execute("PRAGMA foreign_keys=ON")
+            connection.create_function("bm25_ln", 1, math.log, deterministic=True)
 
     return engine, sessionmaker(engine, expire_on_commit=False)
 

@@ -1611,3 +1611,12 @@ summary {
     grid-template-columns: 1fr;
   }
 }
+
+.workflow-trigger-row .workflow-aliases {
+  grid-column: 1 / -1;
+}
+.workflow-trigger-test {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 14px;
+}
