@@ -1,6 +1,7 @@
 """Tenant-scoped ingestion, lexical retrieval and evidence-first chat."""
 
 import hashlib
+import heapq
 import json
 import math
 import os
@@ -56,9 +57,6 @@ def retrieve(db, assistant_id, query, *, preview=False, limit=4):
             db,
             select(
                 Chunk.id.label("chunk_id"),
-                Document.id.label("document_id"),
-                Document.title,
-                Chunk.page,
                 ChunkLexical.length,
             )
             .join(Document, Document.id == Chunk.document_id)
@@ -93,37 +91,57 @@ def retrieve(db, assistant_id, query, *, preview=False, limit=4):
             words = tokens(text)
             lengths[chunk_id] = len(words)
             counts[chunk_id] = Counter(word for word in words if word in terms)
+    # No matching postings means there is nothing to rank or hydrate.
+    if not any(counts.values()):
+        return []
     average = max(1.0, sum(length or 0 for length in lengths.values()) / max(1, len(rows)))
     frequencies = Counter(term for count in counts.values() for term in count)
     idf = {
         term: math.log(1 + (len(rows) - frequency + 0.5) / (frequency + 0.5))
         for term, frequency in frequencies.items()
     }
-    scored = []
-    for row in rows:
-        count = counts.get(row.chunk_id)
-        if not count:
-            continue
-        normalization = 1.2 * (0.25 + 0.75 * lengths[row.chunk_id] / average)
-        score = sum(
-            idf[term] * count[term] * 2.2 / (count[term] + normalization) for term in sorted(count)
+
+    # Keep only the best candidates instead of sorting every match or
+    # transferring titles, pages and text for every chunk in the corpus.
+    def scores():
+        for row in rows:
+            count = counts.get(row.chunk_id)
+            if not count:
+                continue
+            normalization = 1.2 * (0.25 + 0.75 * lengths[row.chunk_id] / average)
+            score = sum(
+                idf[term] * count[term] * 2.2 / (count[term] + normalization)
+                for term in sorted(count)
+            )
+            yield {"chunk_id": row.chunk_id, "score": round(score, 4)}
+
+    ranked = heapq.nlargest(max(limit, 20), scores(), key=lambda item: item["score"])
+    hydrated = {
+        row.chunk_id: {
+            "document_id": row.document_id,
+            "title": row.title,
+            "page": row.page,
+            "text": row.text,
+        }
+        for row in db.execute(
+            select(
+                Chunk.id.label("chunk_id"),
+                Chunk.document_id,
+                Document.title,
+                Chunk.page,
+                Chunk.text,
+            )
+            .join(Document, Document.id == Chunk.document_id)
+            .where(
+                Chunk.id.in_([item["chunk_id"] for item in ranked]),
+                Document.assistant_id == assistant_id,
+                Document.status == "ready",
+            )
         )
-        scored.append(
-            {
-                "chunk_id": row.chunk_id,
-                "document_id": row.document_id,
-                "title": row.title,
-                "page": row.page,
-                "score": round(score, 4),
-            }
-        )
-    ranked = sorted(scored, key=lambda x: x["score"], reverse=True)[: max(limit, 20)]
-    texts = dict(
-        db.execute(
-            select(Chunk.id, Chunk.text).where(Chunk.id.in_([p["chunk_id"] for p in ranked]))
-        ).all()
-    )
-    ranked = [{**p, "text": texts[p["chunk_id"]]} for p in ranked if p["chunk_id"] in texts]
+    }
+    ranked = [
+        {**item, **hydrated[item["chunk_id"]]} for item in ranked if item["chunk_id"] in hydrated
+    ]
     if limit > 4:
         return ranked[:limit]
     from .semantic import diverse_passages
@@ -134,21 +152,25 @@ def retrieve(db, assistant_id, query, *, preview=False, limit=4):
 def citations(db, ids, assistant_id):
     if not ids:
         return []
-    rows = db.execute(
-        select(Chunk, Document)
-        .join(Document)
-        .where(Chunk.id.in_(ids), Document.assistant_id == assistant_id, Document.status == "ready")
-    )
-    by_id = {
-        c.id: {
-            "chunk_id": c.id,
-            "document_id": d.id,
-            "title": d.title,
-            "page": c.page,
-            "text": c.text,
-        }
-        for c, d in rows
-    }
+    unique = list(dict.fromkeys(ids))
+    by_id = {}
+    for offset in range(0, len(unique), 400):
+        rows = db.execute(
+            select(
+                Chunk.id.label("chunk_id"),
+                Chunk.document_id,
+                Document.title,
+                Chunk.page,
+                Chunk.text,
+            )
+            .join(Document)
+            .where(
+                Chunk.id.in_(unique[offset : offset + 400]),
+                Document.assistant_id == assistant_id,
+                Document.status == "ready",
+            )
+        )
+        by_id.update((row.chunk_id, row._asdict()) for row in rows)
     # SQL IN does not preserve retrieval order; citation numbers must match the answer.
     return [by_id[chunk_id] for chunk_id in ids if chunk_id in by_id]
 
@@ -283,7 +305,11 @@ def remove_document(document_id: str, scope=Depends(assistant_scope), db=Depends
         raise HTTPException(404, "DOCUMENT_NOT_FOUND")
     ids = set(db.scalars(select(Chunk.id).where(Chunk.document_id == doc.id)))
     conversation_ids = select(Conversation.id).where(Conversation.assistant_id == scope[0].id)
-    for message in db.scalars(select(Message).where(Message.conversation_id.in_(conversation_ids))):
+    for message in db.scalars(
+        select(Message).where(
+            Message.conversation_id.in_(conversation_ids), Message.citation_ids != "[]"
+        )
+    ):
         if ids.intersection(json.loads(message.citation_ids)):
             message.text = "Source removed; this answer is no longer available."
             message.citation_ids = "[]"
@@ -502,20 +528,27 @@ def transcript(
             )
         )
     }
+    messages = list(
+        db.scalars(
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at, Message.id)
+        )
+    )
+    references = [json.loads(message.citation_ids) for message in messages]
+    unique = list(dict.fromkeys(chunk_id for ids in references for chunk_id in ids))
+    # One lookup per bounded batch of unique sources, not one per message.
+    resolved = {item["chunk_id"]: item for item in citations(db, unique, scope[0].id)}
     return {
         "items": [
             {
-                "id": m.id,
-                "role": m.role,
-                "text": m.text,
-                "action": actions.get(m.id),
-                "citations": citations(db, json.loads(m.citation_ids), scope[0].id),
+                "id": message.id,
+                "role": message.role,
+                "text": message.text,
+                "action": actions.get(message.id),
+                "citations": [resolved[chunk_id] for chunk_id in ids if chunk_id in resolved],
             }
-            for m in db.scalars(
-                select(Message)
-                .where(Message.conversation_id == conversation_id)
-                .order_by(Message.created_at, Message.id)
-            )
+            for message, ids in zip(messages, references, strict=True)
         ]
     }
 

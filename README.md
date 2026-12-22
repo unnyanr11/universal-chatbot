@@ -22,6 +22,8 @@ Use **Knowledge → Import multiple FAQs from a spreadsheet** to paste and revie
 
 **Multilingual responses:** choose up to ten AI response languages and a default in Builder or Settings, then publish. Visitors can choose an enabled language or use lightweight script/keyword detection. Generated answers use the customer's configured model; there are no extra translation or language-detection calls. Unicode word normalization preserves combining marks, and Han/kana bigrams improve keyword retrieval for Chinese/Japanese. This is same-language lexical retrieval, not a translation engine; cross-language semantic retrieval depends on the optional local embedding model. Source passages and exact FAQs retain their original language. Stop old runtime workers and migrate to schema 18 before upgrading; old lexical indexes remain searchable while the new worker rebuilds them in 32-chunk batches.
 
+Keyword retrieval sends narrow corpus metadata, ranks matches with bounded top-K selection, and fetches titles and text only for the candidates. Searches with no matches skip source hydration; citations use a narrow projection, and transcript restoration batches unique source lookups instead of querying per message. The same BM25 scoring, source visibility, and citation order are preserved. No new schema or central processing is needed for these Python optimizations.
+
 Source-passage mode is a non-generative baseline: it quotes retrieved passages and does not pretend to be model inference. Generated text cannot create controls, manufacture tool results or execute actions.
 
 ## Ready-to-use setup (recommended)
