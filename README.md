@@ -209,3 +209,7 @@ search results or raw queries are cached. See [runtime configuration](docs/USER_
 customer's API and worker to defer heavy work under local memory or CPU pressure. The
 [resource guard configuration](docs/USER_OWNED_RUNTIME.md#resource-aware-runtime-admission)
 explains the thresholds, local doctor report and measurement limitations.
+
+**Runtime health dashboard:** owners and administrators can open Runtime health in Studio for
+on-demand local resource, indexing and AI-configuration diagnostics. No background polling or
+central telemetry. See [runtime health](docs/USER_OWNED_RUNTIME.md#visual-runtime-health).

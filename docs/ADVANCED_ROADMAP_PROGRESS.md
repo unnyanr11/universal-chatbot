@@ -156,3 +156,13 @@ Public workspaces now default to external runtimes. The shared application retai
   even when the guard is disabled. Admission and total model-call deadlines are bounded.
 - Doctor reports observed pressure locally; no new table, external telemetry, extra DB calls or
   central data transfer. This is advisory admission, not a GPU monitor or cross-container quota.
+
+### Visual runtime health
+
+- Lazy-loaded, manager-only dashboard provides explicit snapshot refresh, local resource pressure,
+  scoped active knowledge counts, indexing warnings, AI connection checks and optimization settings.
+- One grouped SQL aggregate per snapshot (no document content); hosted public tenants cannot read
+  system resources, including in legacy managed mode. No provider request in the snapshot, no
+  polling, external telemetry, history writes or migration.
+- The AI check distinguishes configured cloud metadata from locally available models. Worker
+  status reflects job leases, not a heartbeat; no GPU, remote resource or latency measurement.

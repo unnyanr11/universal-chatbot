@@ -1620,3 +1620,44 @@ summary {
   margin-top: 14px;
   padding-top: 14px;
 }
+
+.runtime-health .health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.runtime-health .health-card {
+  border: 1px solid var(--line, #d5dfdb);
+  border-radius: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+.runtime-health .health-card h3 {
+  margin: 0 0 12px;
+}
+.runtime-health .health-value {
+  display: block;
+  font-size: 1.45rem;
+  overflow-wrap: anywhere;
+}
+.runtime-health progress {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  accent-color: var(--green);
+}
+.runtime-health .health-settings {
+  margin: 0;
+}
+.runtime-health .health-settings > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line, #d5dfdb);
+}
+.runtime-health .health-settings dd {
+  margin: 0;
+  font-weight: 600;
+}

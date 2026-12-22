@@ -111,3 +111,18 @@ it does not measure GPU/VRAM, siblings in other containers, remote model hosts o
 load, and per-process concurrency limits do not coordinate separate replicas. Set container/model
 server limits separately for hard resource isolation. Guard defaults off to avoid imposing
 unmeasured deployment-specific admission thresholds.
+
+### Visual runtime health
+
+The **Runtime health** tab is available to owners and administrators of a runtime workspace.
+Open it to load an on-demand snapshot and use **Refresh snapshot** to update it. The portal's
+public workspaces (including legacy managed public workspaces) cannot access the resource
+endpoint. The tab shows available memory, CPU pressure, resource guard status, active knowledge
+source counts and runtime optimization configuration. Job processing is inferred from an active
+lease, not a worker heartbeat; ready sources may still have indexing warnings.
+
+**Check AI connection** uses the existing provider status endpoint, which checks local model
+availability or cloud configuration without generating a paid completion. Cloud configuration
+is not verified credential validity. No polling, history collection, telemetry export or schema
+migration is added. Measurements are local to the API's observed environment, may be unavailable
+on unsupported platforms, and are not production performance or cost benchmarks.

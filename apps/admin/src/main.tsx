@@ -18,6 +18,11 @@ import { AppointmentsScreen } from "./screens/AppointmentsScreen";
 import { ToolsScreen } from "./screens/ToolsScreen";
 import { IntegrateScreen } from "./screens/IntegrateScreen";
 import { Settings } from "./features/Settings";
+const RuntimeHealth = React.lazy(() =>
+  import("./features/RuntimeHealth").then((module) => ({
+    default: module.RuntimeHealth,
+  })),
+);
 import { ProviderSettings } from "./features/ProviderSettings";
 import { Support } from "./features/Support";
 import { Privacy } from "./features/Privacy";
@@ -106,6 +111,7 @@ function App() {
               "Tools",
               "Integrate",
               "Settings",
+              "Runtime health",
               "Support",
               "Workflows",
               "Privacy",
@@ -127,6 +133,8 @@ function App() {
                   ].includes(name)
                 )
                   return writer;
+                if (name === "Runtime health")
+                  return ["owner", "administrator"].includes(role);
                 if (name === "Team")
                   return ["owner", "administrator"].includes(role);
                 if (name === "Analytics")
@@ -162,6 +170,7 @@ function App() {
                           Tools: "⌘",
                           Integrate: "↗",
                           Settings: "⚙",
+                          "Runtime health": "↟",
                           Support: "☏",
                           Workflows: "⇢",
                           Privacy: "◇",
@@ -421,6 +430,15 @@ function App() {
             />
           </>
         )}
+        {assistant &&
+          tab === "Runtime health" &&
+          ["owner", "administrator"].includes(role) && (
+            <React.Suspense
+              fallback={<p role="status">Opening runtime health…</p>}
+            >
+              <RuntimeHealth key={assistant} assistant={assistant} />
+            </React.Suspense>
+          )}
         {project && tab === "Support" && (
           <Support key={project} project={project} />
         )}

@@ -351,9 +351,11 @@ def create_app(database_url=None, provider=None):
     app.include_router(support_router)
     app.include_router(workflow_router)
     from .runtime_connections import router as runtime_router
+    from .runtime_health import router as runtime_health_router
     from .website_sync import router as website_sync_router
 
     app.include_router(runtime_router)
+    app.include_router(runtime_health_router)
     app.include_router(website_sync_router)
     app.include_router(knowledge_router)
     app.include_router(knowledge_library_router)
