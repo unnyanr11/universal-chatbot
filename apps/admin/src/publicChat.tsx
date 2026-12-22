@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { streamChat, type ChatResult } from "../../../packages/js-sdk";
 import { client, type ChatMessage } from "./model";
+import { configuredLanguages, languageNames } from "./features/Languages";
 import { InlineBooking } from "./features/InlineBooking";
 import "./style.css";
 
@@ -12,6 +13,7 @@ type Info = {
     color: string;
     font_family?: string;
     suggested_questions: string[];
+    languages?: string[];
   };
   project_id: string;
   verified: boolean;
@@ -31,6 +33,7 @@ function PublicChat() {
   const [input, setInput] = useState("");
   const [shareForImprovement, setShareForImprovement] = useState(false);
   const [mode, setMode] = useState("extractive");
+  const [responseLanguage, setResponseLanguage] = useState("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -107,6 +110,9 @@ function PublicChat() {
           text,
           mode,
           retrieval: "auto",
+          ...(responseLanguage !== "auto"
+            ? { response_language: responseLanguage }
+            : {}),
           conversation_id: conversation,
           ...(share ? { share_for_improvement: true } : {}),
         },
@@ -152,6 +158,7 @@ function PublicChat() {
       setBusy(false);
     }
   }
+  const languages = configuredLanguages(info?.configuration.languages);
   return (
     <main
       className="public-chat"
@@ -185,7 +192,9 @@ function PublicChat() {
               {message.role === "user" ? "You" : "Assistant"}
               {message.provisional ? " · provisional" : ""}
             </strong>
-            <p style={{ whiteSpace: "pre-wrap" }}>{message.text}</p>
+            <p dir="auto" style={{ whiteSpace: "pre-wrap" }}>
+              {message.text}
+            </p>
             {message.citations?.map((citation) => (
               <details key={citation.chunk_id}>
                 <summary>
@@ -282,6 +291,27 @@ function PublicChat() {
                 required
               />
             </label>
+            {languages.length > 1 && (
+              <label>
+                AI answer language
+                <select
+                  value={responseLanguage}
+                  disabled={busy}
+                  onChange={(event) => setResponseLanguage(event.target.value)}
+                >
+                  <option value="auto">Automatic</option>
+                  {languages.map((code) => (
+                    <option key={code} value={code}>
+                      {languageNames[code]}
+                    </option>
+                  ))}
+                </select>
+                <small>
+                  Source passages and exact FAQs stay in their original
+                  language.
+                </small>
+              </label>
+            )}
             {!info.preview && (
               <label className="fine">
                 <input

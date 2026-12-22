@@ -599,6 +599,7 @@ class ChunkLexical(Base):
         ForeignKey("chunks.id", ondelete="CASCADE"), primary_key=True
     )
     length: Mapped[int]
+    tokenizer_version: Mapped[int] = mapped_column(default=2, server_default="1")
 
 
 class ChunkTerm(Base):

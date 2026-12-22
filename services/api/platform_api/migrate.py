@@ -1,10 +1,10 @@
 """Additive schema revisions. These revisions add tables; future alterations need explicit DDL."""
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from .database import Base, connect, environment_database_url, is_supabase_database
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 
 def protect_supabase_tables(conn):
@@ -64,6 +64,14 @@ def migrate(url):
                     )
                     ON CONFLICT (user_id) DO NOTHING
                 """)
+                )
+            if (version or 0) < 18 and "tokenizer_version" not in {
+                column["name"] for column in inspect(conn).get_columns("chunk_lexical")
+            }:
+                conn.execute(
+                    text(
+                        "ALTER TABLE chunk_lexical ADD COLUMN tokenizer_version INTEGER NOT NULL DEFAULT 1"
+                    )
                 )
             for revision in range((version or 0) + 1, SCHEMA_VERSION + 1):
                 conn.execute(

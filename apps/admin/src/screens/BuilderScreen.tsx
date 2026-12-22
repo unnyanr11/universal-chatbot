@@ -6,6 +6,7 @@ import { ErrorNotice, useResource, useTask } from "../features/shared";
 import { ProviderSettings } from "../features/ProviderSettings";
 import { Onboarding } from "../features/Onboarding";
 import { Installation } from "../features/Installation";
+import { LanguageSettings } from "../features/Languages";
 import { KnowledgeScreen } from "./KnowledgeScreen";
 
 const steps = ["Design", "Knowledge", "Try it", "Publish", "Share"] as const;
@@ -292,6 +293,10 @@ export function BuilderScreen({ studio }: { studio: StudioState }) {
                   </select>
                 </label>
               </div>
+              <LanguageSettings
+                values={draft.languages}
+                onChange={(languages) => change("languages", languages)}
+              />
               <label>
                 Brand colour
                 <input

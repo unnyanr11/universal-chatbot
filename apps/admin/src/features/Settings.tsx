@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { client } from "../model";
+import { LanguageSettings } from "./Languages";
 import { ErrorNotice, useResource, useTask, downloadJson } from "./shared";
 export type Config = {
   name: string;
@@ -184,6 +185,10 @@ export function Settings({
         question and published sources. Conversation history and personal
         preferences are never cached. Publish changes to apply this setting.
       </p>
+      <LanguageSettings
+        values={draft.languages}
+        onChange={(languages) => setDraft({ ...draft, languages })}
+      />
       <label>
         AI model routing
         <select

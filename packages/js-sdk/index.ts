@@ -48,6 +48,8 @@ export class ApiError extends Error {
       UPLOAD_LIMIT_2MB: "Choose a file smaller than 2 MB.",
       SOURCE_LIMIT_REACHED:
         "This assistant has reached its source limit. Remove an unused source before adding more.",
+      RESPONSE_LANGUAGE_NOT_ENABLED:
+        "Choose a response language enabled by the assistant owner.",
       SOURCE_NOT_FAILED:
         "This source is not waiting for a retry. Refresh the source list.",
       SUPPORTED_TYPES_TXT_MD_PDF_CSV_DOCX:
@@ -109,6 +111,7 @@ export class AssistantClient {
     signal?: AbortSignal,
     retrieval = "lexical",
     shareForImprovement = false,
+    responseLanguage = "auto",
   ) {
     return this.request<ChatResult>(
       `/v1/assistants/${encodeURIComponent(assistantId)}/chat`,
@@ -120,6 +123,9 @@ export class AssistantClient {
           mode,
           retrieval,
           ...(shareForImprovement ? { share_for_improvement: true } : {}),
+          ...(responseLanguage !== "auto"
+            ? { response_language: responseLanguage }
+            : {}),
         }),
         signal,
       },
